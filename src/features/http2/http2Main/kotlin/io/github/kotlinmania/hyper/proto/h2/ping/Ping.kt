@@ -1,8 +1,8 @@
 // port-lint: source proto/h2/ping.rs
 package io.github.kotlinmania.hyper.proto.h2.ping
 
-import io.github.kotlinmania.h2.Ping
-import io.github.kotlinmania.h2.PingPong
+import io.github.kotlinmania.h2.share.Ping
+import io.github.kotlinmania.h2.share.PingPong
 import io.github.kotlinmania.hyper.common.time.Time
 import io.github.kotlinmania.hyper.error.Error
 import io.github.kotlinmania.hyper.error.Kind
@@ -108,7 +108,7 @@ public open class Recorder internal constructor(
                     shared
                 }
             }
-        val locked = shared1.lock().panicIfPoisoned()
+        val locked = shared1.lock().deref().panicIfPoisoned()
         locked.updateLastReadAt()
         // are we ready to send another bdp ping?
         // if not, we don't need to record bytes either
@@ -149,7 +149,7 @@ public open class Recorder internal constructor(
                     shared
                 }
             }
-        val locked = shared1.lock().panicIfPoisoned()
+        val locked = shared1.lock().deref().panicIfPoisoned()
         locked.updateLastReadAt()
     }
 
@@ -245,13 +245,13 @@ public open class Ponger internal constructor(
                         null -> {}
                         else -> {
                             val ka2 = matchVal4
-                            run {
-                                val matchVal5 = ka2.maybeTimeout(cx)
-                                if (matchVal5 is Result.Err && matchVal5.errValue() is KeepAliveTimedOut) {
+                            when (val matchVal5 = ka2.maybeTimeout(cx)) {
+                                is Result.Err -> {
                                     this.keepAlive = null
                                     locked.isKeepAliveTimedOut = true
                                     return Poll.Ready(Ponged.KeepAliveTimedOut)
                                 }
+                                else -> {}
                             }
                         }
                     }

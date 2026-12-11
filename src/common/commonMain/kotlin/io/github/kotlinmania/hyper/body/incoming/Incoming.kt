@@ -6,7 +6,7 @@ import io.github.kotlinmania.httpbody.Body
 import io.github.kotlinmania.httpbody.frame.Frame
 import io.github.kotlinmania.httpbody.sizehint.SizeHint
 import io.github.kotlinmania.hyper.error.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugTupleNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
 import io.github.kotlinmania.rustlang.core.result.Result
 import io.github.kotlinmania.rustlang.core.task.poll.Poll
 import io.github.kotlinmania.rustlang.core.task.wake.Context
@@ -35,26 +35,26 @@ public open class Incoming(
 ) : Body {
     public open fun pollFrame(cx: Context): Poll<Result<Frame<Bytes>, Error>?> =
         when (this.kind) {
-            Kind.Empty -> Poll.Ready(null)
+            else -> Poll.Ready(null)
         }
 
     public override fun isEndStream(): Boolean =
         when (this.kind) {
-            Kind.Empty -> true
+            else -> true
         }
 
     public open fun sizeHint(): SizeHint =
         when (this.kind) {
-            Kind.Empty -> SizeHint.withExact(0uL)
+            else -> SizeHint.withExact(0uL)
         }
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> {
         open class Empty {
             override fun toString(): String = "Empty()"
         }
-        val builder = debugTupleNew(f, "Body")
+        val builder = DebugTuple(f, "Body")
         when (this.kind) {
-            Kind.Empty -> builder.field(Empty())
+            else -> builder.field(Empty())
         }
         return run {
             builder.finish()

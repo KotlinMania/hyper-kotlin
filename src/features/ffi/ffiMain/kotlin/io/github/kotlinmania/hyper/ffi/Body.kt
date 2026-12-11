@@ -120,7 +120,7 @@ public open class UserBody internal constructor(
                     Poll.Ready(null)
                 } else {
                     val buf = Box.fromRaw((out).asConstPtr())
-                    Poll.Ready(Result.Ok(Frame.data(buf.first)))
+                    Poll.Ready(Result.Ok(Frame.Data(buf.first)))
                 }
             }
             HYPER_POLL_PENDING -> Poll.Pending

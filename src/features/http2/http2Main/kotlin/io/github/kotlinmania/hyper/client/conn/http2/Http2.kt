@@ -8,7 +8,7 @@ import io.github.kotlinmania.httpbody.Body
 import io.github.kotlinmania.hyper.client.dispatch.TrySendError
 import io.github.kotlinmania.hyper.client.dispatch.UnboundedSender
 import io.github.kotlinmania.hyper.client.dispatch.channel
-import io.github.kotlinmania.hyper.common.future.pollFn
+import io.github.kotlinmania.hyper.common.future.PollFn
 import io.github.kotlinmania.hyper.common.time.Time
 import io.github.kotlinmania.hyper.proto.Dispatched
 import io.github.kotlinmania.hyper.proto.h2.SPEC_WINDOW_SIZE
@@ -23,7 +23,7 @@ import io.github.kotlinmania.hyper.rt.io.Write
 import io.github.kotlinmania.hyper.rt.timer.Timer
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.cmp.max
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.marker.PhantomData
 import io.github.kotlinmania.rustlang.core.pin.Pin
@@ -68,7 +68,7 @@ public open class SendRequest<B> internal constructor(
      *
      * If the associated connection is closed, this returns an Error.
      */
-    public open fun ready(): io.github.kotlinmania.hyper.error.Result<Unit> = pollFn({ cx -> this.pollReady(cx) })
+    public open fun ready(): io.github.kotlinmania.hyper.error.Result<Unit> = PollFn({ cx -> this.pollReady(cx) })
 
     /**
      * Checks if the connection is currently ready to send a request.
@@ -88,7 +88,7 @@ public open class SendRequest<B> internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         run {
-            debugStructNew(f, "SendRequest").finish()
+            DebugStruct(f, "SendRequest").finish()
             Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
         }
 
@@ -159,7 +159,7 @@ public open class Connection<T, B, E> internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         run {
-            debugStructNew(f, "Connection").finish()
+            DebugStruct(f, "Connection").finish()
             Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
         }
 

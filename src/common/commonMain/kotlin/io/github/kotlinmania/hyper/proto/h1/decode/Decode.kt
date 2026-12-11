@@ -108,7 +108,7 @@ public open class Decoder(
                 var (remaining) = matchVal
                 try {
                     if (remaining == 0uL) {
-                        Poll.Ready(Result.Ok(Frame.data(Bytes.new())))
+                        Poll.Ready(Result.Ok(Frame.Data(Bytes.new())))
                     } else {
                         val toRead = Int.tryFrom(remaining).unwrapOr(Int.MAX_VALUE)
                         val buf = when (val tryResult = ready(body.readMem(cx, toRead))) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err(tryResult.errValue()) }
@@ -120,7 +120,7 @@ public open class Decoder(
                         } else {
                             remaining -= num
                         }
-                        Poll.Ready(Result.Ok(Frame.data(buf)))
+                        Poll.Ready(Result.Ok(Frame.Data(buf)))
                     }
                 } finally {
                                     matchVal.value = remaining
@@ -159,11 +159,11 @@ public open class Decoder(
                                 } }
                             }
                         }
-                        return Poll.Ready(Result.Ok(Frame.data(Bytes.new())))
+                        return Poll.Ready(Result.Ok(Frame.Data(Bytes.new())))
                     }
                     if (buf1 != null) {
                         val buf2 = buf1
-                        return Poll.Ready(Result.Ok(Frame.data(buf2)))
+                        return Poll.Ready(Result.Ok(Frame.Data(buf2)))
                     }
                 }
             }
@@ -171,14 +171,14 @@ public open class Decoder(
                 var (isEof) = matchVal
                 try {
                     if (isEof) {
-                        Poll.Ready(Result.Ok(Frame.data(Bytes.new())))
+                        Poll.Ready(Result.Ok(Frame.Data(Bytes.new())))
                     } else {
                         // 8192 chosen because its about 2 packets, there probably
                         // won't be that much available, so don't have MemReaders
                         // allocate buffers to big
                         body.readMem(cx, 8192).mapOk({ slice ->
                             isEof = slice.isEmpty()
-                            Frame.data(slice)
+                            Frame.Data(slice)
                         })
                     }
                 } finally {

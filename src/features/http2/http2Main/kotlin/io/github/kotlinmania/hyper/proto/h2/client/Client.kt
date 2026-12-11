@@ -11,13 +11,13 @@ import io.github.kotlinmania.futurescore.FusedFuture
 import io.github.kotlinmania.futurescore.FusedStream
 import io.github.kotlinmania.futurescore.Ready
 import io.github.kotlinmania.futurescore.Stream
-import io.github.kotlinmania.h2.Error
-import io.github.kotlinmania.h2.Reason
-import io.github.kotlinmania.h2.SendStream
 import io.github.kotlinmania.h2.client.Builder
 import io.github.kotlinmania.h2.client.Connection
 import io.github.kotlinmania.h2.client.ResponseFuture
 import io.github.kotlinmania.h2.client.SendRequest
+import io.github.kotlinmania.h2.codec.Error
+import io.github.kotlinmania.h2.frame.reason.Reason
+import io.github.kotlinmania.h2.share.SendStream
 import io.github.kotlinmania.http.method.Method
 import io.github.kotlinmania.http.request.Request
 import io.github.kotlinmania.http.response.Response

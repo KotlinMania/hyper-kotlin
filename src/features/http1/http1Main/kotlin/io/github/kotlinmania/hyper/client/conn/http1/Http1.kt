@@ -13,7 +13,7 @@ import io.github.kotlinmania.hyper.client.conn.Poll
 import io.github.kotlinmania.hyper.client.dispatch.Sender
 import io.github.kotlinmania.hyper.client.dispatch.TrySendError
 import io.github.kotlinmania.hyper.client.dispatch.channel
-import io.github.kotlinmania.hyper.common.future.pollFn
+import io.github.kotlinmania.hyper.common.future.PollFn
 import io.github.kotlinmania.hyper.proto.Dispatched
 import io.github.kotlinmania.hyper.proto.h1.ClientTransaction
 import io.github.kotlinmania.hyper.proto.h1.conn.Conn
@@ -25,8 +25,8 @@ import io.github.kotlinmania.hyper.rt.io.Write
 import io.github.kotlinmania.hyper.server.conn.http1.intoParts
 import io.github.kotlinmania.hyper.server.conn.http1.pollWithoutShutdown
 import io.github.kotlinmania.hyper.upgrade.Upgraded
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
 import io.github.kotlinmania.rustlang.core.pin.Pin
 import io.github.kotlinmania.rustlang.core.result.Result
 import io.github.kotlinmania.tracing.debug
@@ -61,7 +61,7 @@ public open class SendRequest<B> internal constructor(
      *
      * If the associated connection is closed, this returns an Error.
      */
-    public open fun ready(): io.github.kotlinmania.hyper.error.Result<Unit> = pollFn({ cx -> this.pollReady(cx) })
+    public open fun ready(): io.github.kotlinmania.hyper.error.Result<Unit> = PollFn({ cx -> this.pollReady(cx) })
 
     /**
      * Checks if the connection is currently ready to send a request.
@@ -81,7 +81,7 @@ public open class SendRequest<B> internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, Error> =
         run {
-            debugStructNew(f, "SendRequest").finish()
+            DebugStruct(f, "SendRequest").finish()
             Result.Ok<Unit, Error>(Unit)
         }
 
@@ -178,7 +178,7 @@ public open class Connection<T, B> internal constructor(
      */
     public open fun withoutShutdown(): io.github.kotlinmania.hyper.error.Result<Parts<T>> {
         var conn: Connection<T, B>? = this
-        return pollFn(closure@{ cx ->
+        return PollFn(closure@{ cx ->
             when (val tryResult = ready((conn ?: error("client connection polled after completion")).pollWithoutShutdown(cx))) {
                 is Result.Ok<*, *> -> tryResult.okValue()
                 is Result.Err<*, *> -> return@closure Result.Err(tryResult.errValue())
@@ -198,7 +198,7 @@ public open class Connection<T, B> internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, Error> =
         run {
-            debugStructNew(f, "Connection").finish()
+            DebugStruct(f, "Connection").finish()
             Result.Ok<Unit, Error>(Unit)
         }
 

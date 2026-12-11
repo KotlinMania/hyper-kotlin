@@ -5,7 +5,7 @@ import io.github.kotlinmania.atomicwaker.AtomicWaker
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.http.header.map.HeaderMap
 import io.github.kotlinmania.hyper.error.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugTupleNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
 import io.github.kotlinmania.rustlang.core.mem.drop
 import io.github.kotlinmania.rustlang.core.result.Result
 import io.github.kotlinmania.rustlang.core.task.poll.Poll
@@ -94,12 +94,12 @@ public open class Sender(
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         if (this.isClosed()) {
             run {
-                debugTupleNew(f, "Sender").field("Closed").finish()
+                DebugTuple(f, "Sender").field("Closed").finish()
                 Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
             }
         } else {
             run {
-                debugTupleNew(f, "Sender").field("Open").finish()
+                DebugTuple(f, "Sender").field("Open").finish()
                 Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
             }
         }

@@ -5,7 +5,7 @@ import io.github.kotlinmania.http.method.InvalidMethod
 import io.github.kotlinmania.http.status.InvalidStatusCode
 import io.github.kotlinmania.http.uri.InvalidUri
 import io.github.kotlinmania.http.uri.InvalidUriParts
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugTupleNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
 import io.github.kotlinmania.rustlang.core.mem.ReprKind
 import io.github.kotlinmania.rustlang.core.mem.StructLayout
 import io.github.kotlinmania.rustlang.core.mem.StructTypeLayout
@@ -191,7 +191,7 @@ public open class Error(
         }
 
     public open fun fmt(f: StringBuilder): io.github.kotlinmania.rustlang.core.result.Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> {
-        val f1 = debugTupleNew(f, "hyper::Error")
+        val f1 = DebugTuple(f, "hyper::Error")
         f1.field(this.inner.kind)
         when (val matchVal = this.inner.cause) {
             null -> {}
