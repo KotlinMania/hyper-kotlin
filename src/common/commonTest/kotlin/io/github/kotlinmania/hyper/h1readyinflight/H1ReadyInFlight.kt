@@ -2,13 +2,14 @@
 package io.github.kotlinmania.hyper.h1readyinflight
 
 import io.github.kotlinmania.bytes.bytes.Bytes
-import io.github.kotlinmania.futuresutil.future.PollFn
+import io.github.kotlinmania.futuresutil.future.pollFn
 import io.github.kotlinmania.httpbodyutil.Empty
-import io.github.kotlinmania.hyper.Connection
-import io.github.kotlinmania.hyper.rt.Read
-import io.github.kotlinmania.hyper.rt.ReadBufCursor
-import io.github.kotlinmania.hyper.rt.Write
-import io.github.kotlinmania.rustlang.core.error.Request
+import io.github.kotlinmania.hyper.Request
+import io.github.kotlinmania.hyper.client.conn.http1.Connection
+import io.github.kotlinmania.hyper.client.handshake
+import io.github.kotlinmania.hyper.rt.io.Read
+import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.io.Write
 import io.github.kotlinmania.rustlang.core.io.error.Error
 import io.github.kotlinmania.rustlang.core.mem.ReprKind
 import io.github.kotlinmania.rustlang.core.mem.StructLayout
@@ -64,9 +65,9 @@ internal fun pollConn(conn: Connection<SilentIo, Empty<Bytes>>, cx: Context): Po
 public class H1ReadyInFlightTests {
     @kotlin.test.Test
     public fun h1ConnectionIsNotReadyWhileARequestIsInFlight() {
-        var (sender, conn) = http1.handshake(SilentIo()).unwrap()
+        var (sender, conn) = handshake(SilentIo()).unwrap()
         // Idle, the connection finds its queue empty and signals it is ready.
-        PollFn({ cx -> pollConn(conn, cx) })
+        pollFn({ cx -> pollConn(conn, cx) })
         check(sender.isReady())
         // Kept alive: dropping the response future cancels the request.
         sender.sendRequest(Request.new(Empty.new()))
@@ -74,7 +75,7 @@ public class H1ReadyInFlightTests {
         // With the coop budget exhausted, polling the queue yields `Pending` even
         // though a request is buffered
         // Readiness must not be re-signaled here
-        PollFn({ cx ->
+        pollFn({ cx ->
             while (true) {
                 val matchVal = pollProceed(cx)
                 if (matchVal !is Poll.Ready) break
@@ -89,7 +90,7 @@ public class H1ReadyInFlightTests {
         yieldNow()
         // With a fresh budget it takes and writes the request, which then waits
         // for a response that never comes.
-        PollFn({ cx -> pollConn(conn, cx) })
+        pollFn({ cx -> pollConn(conn, cx) })
         check(!sender.isReady()) { "connection reports ready with a request in flight" }
     }
 }

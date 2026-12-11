@@ -5,9 +5,10 @@ import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.http.request.Request
 import io.github.kotlinmania.http.response.Response
 import io.github.kotlinmania.httpbodyutil.Full
-import io.github.kotlinmania.hyper.body.Incoming
+import io.github.kotlinmania.hyper.body.incoming.Incoming
 import io.github.kotlinmania.hyper.h1shutdownwhilebuffered.support.TokioIo
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.server.conn.http1.Builder
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.io.error.Error
@@ -168,9 +169,9 @@ public class H1ShutdownWhileBufferedTests {
                     serviceFn({ req: Request<Incoming> -> run {
                         // Larger Full response than writeChunkSize
                         val body = Full.new(Bytes.from(Vec.fromElem(88u.toUByte(), 500000, PrimitiveLayouts.U8)))
-                        Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(Response.new(body))
+                        Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(body))
                     } })
-                server.conn.http1.Builder.new().serveConnection(io, service)
+                Builder.new().serveConnection(io, service)
             })
         // Wait for server to be ready
         sleep(Duration.fromMillis(50uL))

@@ -2,11 +2,11 @@ package io.github.kotlinmania.hyper.support
 
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.httpbodyutil.Full
-import io.github.kotlinmania.hyper.Response
+import io.github.kotlinmania.hyper.Request
 import io.github.kotlinmania.hyper.Version
-import io.github.kotlinmania.hyper.h1server.fixture.Client
+import io.github.kotlinmania.hyper.ext.informational.Response
 import io.github.kotlinmania.hyper.server.Conn
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.hyper.support.tokiort.TokioExecutor
 import io.github.kotlinmania.hyper.support.tokiort.TokioIo
 import io.github.kotlinmania.prettyenvlogger.tryInit
@@ -15,7 +15,6 @@ import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.core.clone.clone
-import io.github.kotlinmania.rustlang.core.error.Request
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.net.socketaddr.SocketAddr
 import io.github.kotlinmania.rustlang.core.pin.Pin
@@ -30,7 +29,7 @@ import io.github.kotlinmania.tokio.net.TcpStream
 import io.github.kotlinmania.tokio.runtime.Builder
 import io.github.kotlinmania.tokio.runtime.Runtime
 import io.github.kotlinmania.tokio.task.spawn
-import io.github.kotlinmania.hyper.body.Incoming as IncomingBody
+import io.github.kotlinmania.hyper.body.incoming.Incoming as IncomingBody
 
 public fun runtime(): Runtime =
     Builder
@@ -120,7 +119,7 @@ internal fun asyncTest(cfg: TestConfig) {
                 val io1 = TokioIo.new(stream1)
                 val res =
                     if (http2Only) {
-                        var (sender, conn) = Client.Conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
+                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
                         spawn(when (val matchVal = conn) {
                             is Result.Err -> {
                                 val err = matchVal.errValue()
@@ -130,7 +129,7 @@ internal fun asyncTest(cfg: TestConfig) {
                         })
                         sender.sendRequest(req).unwrap()
                     } else {
-                        var (sender1, conn1) = Client.Conn.http1.Builder.new().handshake(io1).unwrap()
+                        var (sender1, conn1) = io.github.kotlinmania.hyper.client.conn.http1.Builder.new().handshake(io1).unwrap()
                         spawn(when (val matchVal1 = conn1) {
                             is Result.Err -> {
                                 val err1 = matchVal1.errValue()
@@ -194,7 +193,7 @@ internal fun naiveProxy(cfg: ProxyConfig): Pair<SocketAddr, Future<Unit>> {
                                 val io1 = TokioIo.new(stream1)
                                 val resp =
                                     if (http2Only) {
-                                        var (sender, conn) = Client.Conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
+                                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
                                         spawn(when (val matchVal = conn) {
                                             is Result.Err -> {
                                                 val err = matchVal.errValue()
@@ -204,7 +203,7 @@ internal fun naiveProxy(cfg: ProxyConfig): Pair<SocketAddr, Future<Unit>> {
                                         })
                                         when (val tryResult = sender.sendRequest(req)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return@closure Result.Err(tryResult.errValue()) }
                                     } else {
-                                        val builder = Client.Conn.http1.Builder.new()
+                                        val builder = io.github.kotlinmania.hyper.client.conn.http1.Builder.new()
                                         var (sender1, conn1) = builder.handshake(io1).unwrap()
                                         spawn(when (val matchVal1 = conn1) {
                                             is Result.Err -> {

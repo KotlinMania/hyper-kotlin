@@ -4,11 +4,12 @@
 package io.github.kotlinmania.hyper.h1flushbeforeyield
 
 import io.github.kotlinmania.bytes.bytes.Bytes
-import io.github.kotlinmania.hyper.Response
 import io.github.kotlinmania.hyper.body.Body
 import io.github.kotlinmania.hyper.body.Frame
+import io.github.kotlinmania.hyper.ext.informational.Response
 import io.github.kotlinmania.hyper.h1flushbeforeyield.support.TokioIo
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.server.Builder
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.alloc.vec.new
@@ -87,7 +88,7 @@ public class H1FlushBeforeYieldTests {
         spawn(run {
             val (socket, _) = listener.accept().unwrap()
             val service = serviceFn({ req -> Result.Ok<Any?, Infallible>(Response.new(PendOnceThenEnd.default())) })
-            http1.Builder.new().serveConnection(TokioIo.new(socket), service)
+            Builder.new().serveConnection(TokioIo.new(socket), service)
         })
         val client = TcpStream.connect(addr).unwrap()
         client.writeAll("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".encodeToByteArray()).unwrap()

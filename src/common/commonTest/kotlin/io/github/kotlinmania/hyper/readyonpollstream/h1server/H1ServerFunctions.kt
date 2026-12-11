@@ -1,6 +1,6 @@
-package io.github.kotlinmania.hyper.h1server
+package io.github.kotlinmania.hyper.readyonpollstream.h1server
 
-import io.github.kotlinmania.hyper.rt.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
 import io.github.kotlinmania.rustlang.alloc.alloc.Global
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.alloc.vec.new

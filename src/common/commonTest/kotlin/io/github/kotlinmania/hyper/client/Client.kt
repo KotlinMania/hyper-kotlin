@@ -13,11 +13,11 @@ import io.github.kotlinmania.futuresutil.SinkExt
 import io.github.kotlinmania.futuresutil.TryStreamExt
 import io.github.kotlinmania.futuresutil.future
 import io.github.kotlinmania.futuresutil.future.FutureExt
-import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.futuresutil.future.TryFuture
 import io.github.kotlinmania.futuresutil.future.TryFutureExt
 import io.github.kotlinmania.futuresutil.future.join
 import io.github.kotlinmania.futuresutil.future.join3
+import io.github.kotlinmania.futuresutil.future.pollFn
 import io.github.kotlinmania.futuresutil.future.tryJoin
 import io.github.kotlinmania.futuresutil.stream.Iter
 import io.github.kotlinmania.h2.frame.reason.Reason
@@ -31,31 +31,35 @@ import io.github.kotlinmania.httpbodyutil.Empty
 import io.github.kotlinmania.httpbodyutil.Full
 import io.github.kotlinmania.httpbodyutil.StreamBody
 import io.github.kotlinmania.httpbodyutil.combinators.BoxBody
-import io.github.kotlinmania.hyper.Body
-import io.github.kotlinmania.hyper.Ext
 import io.github.kotlinmania.hyper.Method
-import io.github.kotlinmania.hyper.Rt
-import io.github.kotlinmania.hyper.Service
+import io.github.kotlinmania.hyper.Request
 import io.github.kotlinmania.hyper.StatusCode
-import io.github.kotlinmania.hyper.Upgrade
 import io.github.kotlinmania.hyper.Uri
 import io.github.kotlinmania.hyper.Version
+import io.github.kotlinmania.hyper.body.Body
 import io.github.kotlinmania.hyper.body.Frame
 import io.github.kotlinmania.hyper.body.SizeHint
+import io.github.kotlinmania.hyper.body.incoming.Incoming
+import io.github.kotlinmania.hyper.client.conn.http1.Builder
 import io.github.kotlinmania.hyper.client.support.TokioExecutor
 import io.github.kotlinmania.hyper.client.support.TokioIo
 import io.github.kotlinmania.hyper.client.support.TokioTimer
 import io.github.kotlinmania.hyper.client.support.runtime
 import io.github.kotlinmania.hyper.client.support.trailers.StreamBodyWithTrailers
-import io.github.kotlinmania.hyper.h1server.fixture.Client
+import io.github.kotlinmania.hyper.ext.h1reasonphrase.ReasonPhrase
+import io.github.kotlinmania.hyper.ext.informational.onInformational
 import io.github.kotlinmania.hyper.header.HeaderMap
 import io.github.kotlinmania.hyper.header.HeaderName
 import io.github.kotlinmania.hyper.header.HeaderValue
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.proto.h1.conn.Conn
+import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.timer.Timer
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.hyper.support.trailers.pollFrame
 import io.github.kotlinmania.hyper.support.trailers.sizeHint
 import io.github.kotlinmania.hyper.support.trailers.withTrailers
 import io.github.kotlinmania.hyper.upgrade.OnUpgrade
+import io.github.kotlinmania.hyper.upgrade.on
 import io.github.kotlinmania.prettyenvlogger.tryInit
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
 import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
@@ -63,7 +67,6 @@ import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.convert.Infallible
-import io.github.kotlinmania.rustlang.core.error.Request
 import io.github.kotlinmania.rustlang.core.fmt.fmt
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.io.error.ErrorKind
@@ -90,7 +93,6 @@ import io.github.kotlinmania.rustlang.core.time.Duration
 import io.github.kotlinmania.rustlang.std.net.TcpListener
 import io.github.kotlinmania.rustlang.std.sync.mpsc.Sender
 import io.github.kotlinmania.rustlang.std.sync.nonpoison.mutex.Mutex
-import io.github.kotlinmania.rustlang.std.thread.builder.Builder
 import io.github.kotlinmania.rustlang.std.thread.functions.sleep
 import io.github.kotlinmania.tokio.io.AsyncRead
 import io.github.kotlinmania.tokio.io.AsyncReadExt
@@ -109,9 +111,9 @@ public typealias Data = Bytes
 
 internal fun s(buf: List<UByte>): String = fromUtf8(buf).expect("from_utf8")
 
-internal fun <B> concat(b: B): Result<Bytes, Error> where B : Body.Body = b.collect().map({ c -> c.toBytes() })
+internal fun <B> concat(b: B): Result<Bytes, Error> where B : Body = b.collect().map({ c -> c.toBytes() })
 
-internal fun <B> concatWithTrailers(b: B): Result<Pair<Bytes, HeaderMap?>, Error> where B : Body.Body {
+internal fun <B> concatWithTrailers(b: B): Result<Pair<Bytes, HeaderMap?>, Error> where B : Body {
     val collect = when (val tryResult = b.collect()) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err<Pair<Bytes, HeaderMap?>, Error>(tryResult.errValue()) }
     val trailers = collect.trailers().cloned()
     val bytes = collect.toBytes()
@@ -133,7 +135,7 @@ public sealed class Error {
         public var value: io.github.kotlinmania.rustlang.core.io.error.Error,
     ) : Error()
     public data class Hyper(
-        public var value: io.github.kotlinmania.hyper.Error,
+        public var value: io.github.kotlinmania.hyper.error.Error,
     ) : Error()
     public data object AbsoluteUriRequired : Error()
     public data object UnsupportedVersion : Error()
@@ -199,7 +201,7 @@ public sealed class Error {
     public companion object {
         public fun from(err: io.github.kotlinmania.rustlang.core.io.error.Error): Error = Error.Io(err)
 
-        public fun from(err: io.github.kotlinmania.hyper.Error): Error = Error.Hyper(err)
+        public fun from(err: io.github.kotlinmania.hyper.error.Error): Error = Error.Hyper(err)
     }
 }
 
@@ -249,11 +251,11 @@ internal fun <T : AsyncRead> drainTilEof(sock: T): Result<Unit, io.github.kotlin
 }
 
 public open class DebugStream internal constructor(
-    tcpCtorArg: TokioIo<TcpStream>,
+    tcpCtorArg: io.github.kotlinmania.hyper.support.TokioIo<TcpStream>,
     public var shutdownCalled: Boolean,
-) : Rt.Write<DebugStream>,
-    Rt.Read<DebugStream> {
-    public var tcp: TokioIo<TcpStream> = tcpCtorArg
+) : io.github.kotlinmania.hyper.rt.io.Write<DebugStream>,
+    io.github.kotlinmania.hyper.rt.io.Read<DebugStream> {
+    public var tcp: io.github.kotlinmania.hyper.support.TokioIo<TcpStream> = tcpCtorArg
         internal set
 
     public override fun byRef(): DebugStream = this
@@ -267,11 +269,11 @@ public open class DebugStream internal constructor(
 
     public override fun pollWrite(cx: Context, buf: List<UByte>): Poll<Result<Int, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollWrite(cx, buf)
 
-    public override fun pollRead(cx: Context, buf: Rt.ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollRead(cx, buf)
+    public override fun pollRead(cx: Context, buf: ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollRead(cx, buf)
 
     public companion object {
         public operator fun invoke(
-            tcp: TokioIo<TcpStream>,
+            tcp: io.github.kotlinmania.hyper.support.TokioIo<TcpStream>,
             shutdownCalled: Boolean,
         ): DebugStream = DebugStream(
             tcpCtorArg = tcp,
@@ -281,11 +283,11 @@ public open class DebugStream internal constructor(
 }
 
 public open class CountingStream internal constructor(
-    tcpCtorArg: TokioIo<TcpStream>,
+    tcpCtorArg: io.github.kotlinmania.hyper.support.TokioIo<TcpStream>,
     public var flushCount: AtomicUsize,
-) : Rt.Write<CountingStream>,
-    Rt.Read<CountingStream> {
-    public var tcp: TokioIo<TcpStream> = tcpCtorArg
+) : io.github.kotlinmania.hyper.rt.io.Write<CountingStream>,
+    io.github.kotlinmania.hyper.rt.io.Read<CountingStream> {
+    public var tcp: io.github.kotlinmania.hyper.support.TokioIo<TcpStream> = tcpCtorArg
         internal set
 
     public override fun byRef(): CountingStream = this
@@ -299,11 +301,11 @@ public open class CountingStream internal constructor(
 
     public override fun pollWrite(cx: Context, buf: List<UByte>): Poll<Result<Int, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollWrite(cx, buf)
 
-    public override fun pollRead(cx: Context, buf: Rt.ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollRead(cx, buf)
+    public override fun pollRead(cx: Context, buf: ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.tcp).pollRead(cx, buf)
 
     public companion object {
         public operator fun invoke(
-            tcp: TokioIo<TcpStream>,
+            tcp: io.github.kotlinmania.hyper.support.TokioIo<TcpStream>,
             flushCount: AtomicUsize,
         ): CountingStream = CountingStream(
             tcpCtorArg = tcp,
@@ -331,7 +333,7 @@ public class ClientConnTests {
         val client1 =
             run {
                 val tcp = tcpConnect(addr).expect("connect")
-                var (client, conn) = conn.http1.handshake(tcp).expect("handshake")
+                var (client, conn) = Conn.http1.handshake(tcp).expect("handshake")
                 spawn(run {
                     conn.expect("http conn")
                 })
@@ -366,7 +368,7 @@ public class ClientConnTests {
         val client1 =
             run {
                 val tcp = tcpConnect(addr).expect("connect")
-                var (client, conn) = conn.http1.handshake(tcp).expect("handshake")
+                var (client, conn) = Conn.http1.handshake(tcp).expect("handshake")
                 spawn(run {
                     conn.expect("http conn")
                 })
@@ -380,7 +382,7 @@ public class ClientConnTests {
                 check(res.status() == StatusCode.OK)
                 check((res
                     .extensions()
-                    .get<Ext.ReasonPhrase>() ?: error("custom reason phrase is present")).encodeToByteArray().map { it.toUByte() } == "Alright".encodeToByteArray())
+                    .get<ReasonPhrase>() ?: error("custom reason phrase is present")).encodeToByteArray().map { it.toUByte() } == "Alright".encodeToByteArray())
                 check(res.headers().len() == 1)
                 check(res.headers().get(CONTENT_LENGTH)!! == "0")
                 check(res.bodyMut().frame() == null)
@@ -405,7 +407,7 @@ public class ClientConnTests {
             tx1.send(Unit)
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
-        var (client, conn) = rt.blockOn(conn.http1.handshake(tcp)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(tcp)).unwrap()
         rt.spawn(conn.mapErr({ e -> error("conn error: $e") }).map({ Unit }))
         val req =
             Request
@@ -418,7 +420,7 @@ public class ClientConnTests {
                 check(res.status() == StatusCode.OK)
                 check(res.body().sizeHint().exact() == 5)
                 check(!res.body().isEndStream())
-                PollFn({ ctx -> Pin.new(res.bodyMut()).pollFrame(ctx) }).map(Option::unwrap)
+                pollFn({ ctx -> Pin.new(res.bodyMut()).pollFrame(ctx) }).map(Option::unwrap)
             })
         val rx = rx1.expect("thread panicked")
         val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
@@ -443,7 +445,7 @@ public class ClientConnTests {
         val client1 =
             run {
                 val tcp = tcpConnect(addr).expect("connect")
-                var (client, conn) = conn.http1.handshake(tcp).expect("handshake")
+                var (client, conn) = Conn.http1.handshake(tcp).expect("handshake")
                 val conn1 =
                     spawn(run {
                         conn.expect("http conn")
@@ -487,7 +489,7 @@ public class ClientConnTests {
                 check(sock.read(buf).expect("read 2") == 0)
             })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
-        var (client, conn) = rt.blockOn(conn.http1.handshake(tcp)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(tcp)).unwrap()
         rt.spawn(conn.mapErr({ e -> error("conn error: $e") }).map({ Unit }))
         var (sender, recv) = io.github.kotlinmania.futureschannel.mpsc.channel<Result<Frame<Bytes>, Error>>(0)
         val sender1 =
@@ -529,7 +531,7 @@ public class ClientConnTests {
             tx1.send(Unit)
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
-        var (client, conn) = rt.blockOn(conn.http1.handshake(tcp)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(tcp)).unwrap()
         rt.spawn(conn.mapErr({ e -> error("conn error: $e") }).map({ Unit }))
         val req =
             Request
@@ -565,7 +567,7 @@ public class ClientConnTests {
             tx1.send(Unit)
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
-        var (client, conn) = rt.blockOn(conn.http1.handshake(tcp)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(tcp)).unwrap()
         rt.spawn(conn.mapErr({ e -> error("conn error: $e") }).map({ Unit }))
         val req =
             Request
@@ -589,17 +591,17 @@ public class ClientConnTests {
         timeout(Duration.fromSecs(5uL), run {
             val (clientIo1, serverIo1) = duplex(1024)
             val svc1 =
-                Service.serviceFn(closure1@{ req1: Request<io.github.kotlinmania.hyper.Body.Incoming> -> run {
+                serviceFn(closure1@{ req1: Request<Incoming> -> run {
                     check(req1.method() == Method.POST)
                     check(req1.version() == Version.HTTP_11)
                     val chunked = req1.headers().get("transfer-encoding")
                     val body1 = when (val tryResult = concat(req1)) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return@closure1 Result.Err(tryResult.errValue()) }
                     check(body1 == "hello world")
                     check(chunked!! == "chunked")
-                    Result.Ok<Any?, io.github.kotlinmania.hyper.Error>(Response.new(Full.new(body1)))
+                    Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Full.new(body1)))
                 } })
-            val server1 = io.github.kotlinmania.tokio.spawn(server.conn.http1.Builder.new().serveConnection(TokioIo.new(serverIo1), svc1))
-            var (client1, connection2) = conn.http1.handshake(TokioIo.new(clientIo1)).unwrap()
+            val server1 = io.github.kotlinmania.tokio.spawn(io.github.kotlinmania.hyper.server.conn.http1.Builder.new().serveConnection(TokioIo.new(serverIo1), svc1))
+            var (client1, connection2) = Conn.http1.handshake(TokioIo.new(clientIo1)).unwrap()
             val connection3 = io.github.kotlinmania.tokio.spawn(connection2)
             val body1 = StreamBody.new(Iter(listOf(Result.Ok<Any?, Infallible>(Frame.Data(Bytes.fromStatic("hello".encodeToByteArray().map { it.toUByte() }))), Result.Ok(Frame.Data(Bytes.fromStatic(" world".encodeToByteArray().map { it.toUByte() }))))))
             check(body1.sizeHint().exact() == null)
@@ -633,7 +635,7 @@ public class ClientConnTests {
             tx1.send(Result.Ok<Any?, Unit>(Unit))
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
-        var (client, conn) = rt.blockOn(conn.http1.handshake(tcp)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(tcp)).unwrap()
         rt.spawn(conn.mapErr({ e -> error("conn error: $e") }).map({ Unit }))
         val req =
             Request
@@ -683,9 +685,9 @@ public class ClientConnTests {
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
         val io = DebugStream(tcp = tcp, shutdownCalled = false)
-        var (client, conn) = rt.blockOn(conn.http1.handshake(io)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(io)).unwrap()
         run {
-            val untilUpgrade = PollFn({ ctx -> conn.pollWithoutShutdown(ctx) })
+            val untilUpgrade = pollFn({ ctx -> conn.pollWithoutShutdown(ctx) })
             val req =
                 Request
                     .builder()
@@ -704,7 +706,7 @@ public class ClientConnTests {
             // should not be ready now
             rt
                 .blockOn(
-                    PollFn({ ctx ->
+                    pollFn({ ctx ->
                         check(client.pollReady(ctx).isPending())
                         Poll.Ready(Result.Ok<Any?, Unit>(Unit))
                     }),
@@ -718,7 +720,7 @@ public class ClientConnTests {
         check(!io1.shutdownCalled) { "upgrade shouldn't shutdown AsyncWrite" }
         rt
             .blockOn(
-                PollFn({ ctx ->
+                pollFn({ ctx ->
                     val ready = client.pollReady(ctx)
                     check(when {
                         ready is Poll.Ready && ready.value is Result.Err -> true
@@ -754,9 +756,9 @@ public class ClientConnTests {
         })
         val tcp = rt.blockOn(tcpConnect(addr)).unwrap()
         val io = DebugStream(tcp = tcp, shutdownCalled = false)
-        var (client, conn) = rt.blockOn(conn.http1.handshake(io)).unwrap()
+        var (client, conn) = rt.blockOn(Conn.http1.handshake(io)).unwrap()
         run {
-            val untilTunneled = PollFn({ ctx -> conn.pollWithoutShutdown(ctx) })
+            val untilTunneled = pollFn({ ctx -> conn.pollWithoutShutdown(ctx) })
             val req =
                 Request
                     .builder()
@@ -777,7 +779,7 @@ public class ClientConnTests {
             // should not be ready now
             rt
                 .blockOn(
-                    PollFn({ ctx ->
+                    pollFn({ ctx ->
                         check(client.pollReady(ctx).isPending())
                         Poll.Ready(Result.Ok<Any?, Unit>(Unit))
                     }),
@@ -791,7 +793,7 @@ public class ClientConnTests {
         check(!io1.shutdownCalled) { "tunnel shouldn't shutdown AsyncWrite" }
         rt
             .blockOn(
-                PollFn({ ctx ->
+                pollFn({ ctx ->
                     val ready = client.pollReady(ctx)
                     check(when {
                         ready is Poll.Ready && ready.value is Result.Err -> true
@@ -825,7 +827,7 @@ public class ClientConnTests {
             sock.writeAll("This is a sample text/plain document, without final headers.\n\n".encodeToByteArray()).expect("write 3")
         })
         val tcp = tcpConnect(addr).unwrap()
-        var (client, conn) = conn.http1.Builder.new().http09Responses(true).handshake(tcp).unwrap()
+        var (client, conn) = Conn.http1.Builder.new().http09Responses(true).handshake(tcp).unwrap()
         io.github.kotlinmania.tokio.spawn(run {})
         val req =
             Request
@@ -848,7 +850,7 @@ public class ClientConnTests {
             sock.writeAll("\r\n\r\n".encodeToByteArray()).unwrap()
         })
         val tcp = tcpConnect(addr).unwrap()
-        var (client, conn) = conn.http1.Builder.new().maxHeaderSize(512).handshake(tcp).unwrap()
+        var (client, conn) = Conn.http1.Builder.new().maxHeaderSize(512).handshake(tcp).unwrap()
         io.github.kotlinmania.tokio.spawn(run {})
         val req =
             Request
@@ -870,7 +872,7 @@ public class ClientConnTests {
             sock.writeAll("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".encodeToByteArray()).unwrap()
         })
         val tcp = tcpConnect(addr).unwrap()
-        var (client, conn) = conn.http1.Builder.new().maxHeaderSize(512).handshake(tcp).unwrap()
+        var (client, conn) = Conn.http1.Builder.new().maxHeaderSize(512).handshake(tcp).unwrap()
         io.github.kotlinmania.tokio.spawn(run {})
         val req =
             Request
@@ -895,7 +897,7 @@ public class ClientConnTests {
             sock.writeAll("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".encodeToByteArray()).unwrap()
         })
         val tcp = tcpConnect(addr).unwrap()
-        var (client, conn) = conn.http1.handshake(tcp).unwrap()
+        var (client, conn) = Conn.http1.handshake(tcp).unwrap()
         io.github.kotlinmania.tokio.spawn(run {})
         var req =
             Request
@@ -905,7 +907,7 @@ public class ClientConnTests {
                 .unwrap()
         val cnt = AtomicUsize.new(0)
         val cnt2 = cnt.clone()
-        Ext.onInformational(req, { res ->
+        onInformational(req, { res ->
             check(res.status() == 100)
             cnt2.fetchAdd(1, Ordering.Relaxed)
         })
@@ -927,13 +929,13 @@ public class ClientConnTests {
         io
             .github.kotlinmania.tokio.spawn(run {
                 val io = TokioIo.new(ioSrv)
-                var (client, conn) = conn.http1.Builder.new().handshake<Empty<Bytes>>(io).expect("http handshake")
+                var (client, conn) = Conn.http1.Builder.new().handshake<Empty<Bytes>>(io).expect("http handshake")
                 // get the conn ready
-                check(PollFn({ cx -> Poll.Ready(Pin.new(conn).poll(cx)) }).isPending())
+                check(pollFn({ cx -> Poll.Ready(Pin.new(conn).poll(cx)) }).isPending())
                 check(client.isReady())
                 // use the connection once
                 val fut1 = Pin(client.sendRequest(io.github.kotlinmania.http.request.Request.new(Empty.new())))
-                PollFn(closure2@{ cx -> while (true) {
+                pollFn(closure2@{ cx -> while (true) {
                     when (val matchVal = fut1.asMut().poll(cx)) {
                         is Poll.Ready -> {
                             val (res) = matchVal
@@ -952,13 +954,13 @@ public class ClientConnTests {
                 // let the server task die
                 yieldNow()
                 val fut2 = Pin(client.trySendRequest(io.github.kotlinmania.http.request.Request.new(Empty.new())))
-                val poll1 = PollFn({ cx -> Poll.Ready(fut2.asMut().poll(cx)) })
+                val poll1 = pollFn({ cx -> Poll.Ready(fut2.asMut().poll(cx)) })
                 check(poll1.isPending()) { "not already known to error" }
                 var connOpt = conn
                 // wasn't a known error, req is in queue, and now the next poll, the
                 // conn will be noticed as errored
                 var err =
-                    PollFn(closure3@{ cx ->
+                    pollFn(closure3@{ cx ->
                         while (true) {
                             when (val matchVal = fut2.asMut().poll(cx)) {
                                 is Poll.Ready -> {
@@ -1001,7 +1003,7 @@ public class ClientConnTests {
             }
         })
         val io = tcpConnect(addr).expect("tcp connect")
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
         spawn(run {
             conn.expect("client conn")
         })
@@ -1031,20 +1033,20 @@ public class ClientConnTests {
         spawn(run {
             val stream = TokioIo.new(serverIo)
             val service =
-                serviceFn({ req: Request<io.github.kotlinmania.hyper.Body.Incoming> ->
+                serviceFn({ req: Request<Incoming> ->
                     spawn(run {
-                        val io = TokioIo.new(Upgrade.on(req).unwrap())
+                        val io = TokioIo.new(on(req).unwrap())
                         io.writeAll("hello\n".encodeToByteArray()).unwrap()
                     })
-                    Future.ok<io.github.kotlinmania.hyper.Error>(Response.new(Empty.new()))
+                    Future.ok<io.github.kotlinmania.hyper.error.Error>(Response.new(Empty.new()))
                 })
             spawn(run {
-                http2.Builder.new(TokioExecutor).serveConnection(stream, service)
+                io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(stream, service)
                 tx.send(Unit).unwrap()
             })
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn1) = conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn1) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
         spawn(run {
             conn1.expect("client conn")
         })
@@ -1067,7 +1069,7 @@ public class ClientConnTests {
                     .expect("request builder")
             val resp = client1.sendRequest(req).expect("req1 send")
             check(resp.status() == 200)
-            val upgrade = Upgrade.on(resp).unwrap()
+            val upgrade = on(resp).unwrap()
             spawn(run {
                 drop(upgrade)
             })
@@ -1094,13 +1096,13 @@ public class ClientConnTests {
         })
         val io = TokioIo.new(clientIo)
         val (client, conn) =
-            conn
+            Conn
                 .http2.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .keepAliveWhileIdle(true)
-                .handshake<io.github.kotlinmania.hyper.Body.Incoming>(io).expect("http handshake")
+                .handshake<Incoming>(io).expect("http handshake")
         conn.expectErr("conn should time out")
     }
 
@@ -1116,12 +1118,12 @@ public class ClientConnTests {
         })
         val io = TokioIo.new(clientIo)
         var (client, conn) =
-            conn
+            Conn
                 .http2.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
-                .handshake<io.github.kotlinmania.hyper.Body.Incoming>(io).expect("http handshake")
+                .handshake<Incoming>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1139,7 +1141,7 @@ public class ClientConnTests {
         })
         val io = TokioIo.new(clientIo)
         var (client, conn) =
-            conn
+            Conn
                 .http2.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
@@ -1162,16 +1164,16 @@ public class ClientConnTests {
         // Spawn an HTTP2 server that reads the whole body and responds
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(serverIo)
-            server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
                 io.github.kotlinmania.tokio.spawn(run {
                     concat(req.intoBody()).expect("server req body aggregate")
                 })
-                Result.Ok<Any?, io.github.kotlinmania.hyper.Error>(io.github.kotlinmania.http.response.Response.new(Empty.new()))
+                Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(io.github.kotlinmania.http.response.Response.new(Empty.new()))
             } })).expect("serve_connection")
         })
         val io = TokioIo.new(clientIo)
         var (client, conn) =
-            conn
+            Conn
                 .http2.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
@@ -1197,10 +1199,10 @@ public class ClientConnTests {
         // It's normal case to decline the request due to headers or size of the body.
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(listener.accept().unwrap().first)
-            server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> Result.Ok<Any?, io.github.kotlinmania.hyper.Error>(Response.new(Full.new(Bytes.from("No bread for you!")))) })).expect("serve_connection")
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Full.new(Bytes.from("No bread for you!")))) })).expect("serve_connection")
         })
         val io = tcpConnect(addr).expect("tcp connect")
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1240,10 +1242,10 @@ public class ClientConnTests {
                             resetRx1.unwrap()
                             stream1.sendReset(Reason.NO_ERROR)
                         }
-                    val (_, result1) = Future.join(reset1, PollFn({ cx -> h21.pollClosed(cx) }))
+                    val (_, result1) = Future.join(reset1, pollFn({ cx -> h21.pollClosed(cx) }))
                     result1.unwrap()
                 })
-            var (client1, connection2) = conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
+            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
             val connection3 = io.github.kotlinmania.tokio.spawn(connection2)
             val request3 = Request.get("https://localhost/").body(Empty.new()).unwrap()
             val body1 = client1.sendRequest(request3).unwrap().intoBody()
@@ -1316,10 +1318,10 @@ public class ClientConnTests {
                                 }
                             }
                         }
-                    val (_, result1) = Future.join(finish1, PollFn({ cx -> h21.pollClosed(cx) }))
+                    val (_, result1) = Future.join(finish1, pollFn({ cx -> h21.pollClosed(cx) }))
                     result1.unwrap()
                 })
-            var (client1, connection2) = conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
+            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
             val connection3 = io.github.kotlinmania.tokio.spawn(connection2)
             val request1 =
                 Request
@@ -1360,7 +1362,7 @@ public class ClientConnTests {
             val h2 = handshake(sock).unwrap()
             var (req, respond) = h2.accept().unwrap().unwrap()
             io.github.kotlinmania.tokio.spawn(run {
-                PollFn({ cx -> h2.pollClosed(cx) }).unwrap()
+                pollFn({ cx -> h2.pollClosed(cx) }).unwrap()
             })
             check(req.method() == Method.CONNECT)
             val body = req.intoBody()
@@ -1372,14 +1374,14 @@ public class ClientConnTests {
             check(body.data() == null)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
         val req1 = Request.connect("localhost").body(Empty.new()).unwrap()
         val res = client.sendRequest(req1).expect("send_request")
         check(res.status() == StatusCode.OK)
-        val upgraded = TokioIo.new(Upgrade.on(res).unwrap())
+        val upgraded = TokioIo.new(on(res).unwrap())
         val vec = Vec.new()
         upgraded.readToEnd(vec).unwrap()
         check(s(vec) == "Bread?")
@@ -1406,7 +1408,7 @@ public class ClientConnTests {
             drop(h2)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         val client2 = client.clone()
         val req1 =
@@ -1440,7 +1442,7 @@ public class ClientConnTests {
             val h2 = handshake(sock).unwrap()
             var (req, respond) = h2.accept().unwrap().unwrap()
             io.github.kotlinmania.tokio.spawn(run {
-                PollFn({ cx -> h2.pollClosed(cx) }).unwrap()
+                pollFn({ cx -> h2.pollClosed(cx) }).unwrap()
             })
             check(req.method() == Method.CONNECT)
             val res =
@@ -1454,7 +1456,7 @@ public class ClientConnTests {
             doneRx.unwrap()
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake<Empty<Bytes>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<Empty<Bytes>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1482,7 +1484,7 @@ public class ClientConnTests {
             drainTilEof(sock).expect("server read")
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http1.Builder.new().handshake(io).expect("handshake")
+        var (client, conn) = Conn.http1.Builder.new().handshake(io).expect("handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1514,7 +1516,7 @@ public class ClientConnTests {
         })
         val flushCount = AtomicUsize.new(0)
         val io = CountingStream(tcp = tcpConnect(addr).unwrap(), flushCount = flushCount.clone())
-        var (client, conn) = conn.http1.Builder.new().handshake<StreamBody<Receiver<Result<Frame<Bytes>, io.github.kotlinmania.rustlang.core.io.error.Error>>>>(io).expect("handshake")
+        var (client, conn) = Conn.http1.Builder.new().handshake<StreamBody<Receiver<Result<Frame<Bytes>, io.github.kotlinmania.rustlang.core.io.error.Error>>>>(io).expect("handshake")
         val connTask = io.github.kotlinmania.tokio.spawn(run {})
         val (tx, rx) = io.github.kotlinmania.futureschannel.mpsc.channel<Result<Frame<Bytes>, io.github.kotlinmania.rustlang.core.io.error.Error>>(0)
         val req = Request.post("/a").body(StreamBody.new(rx)).unwrap()
@@ -1541,7 +1543,7 @@ public class ClientConnTests {
             val h2 = builder.handshake<Bytes>(serverIo).unwrap()
             val (req, respond) = h2.accept().unwrap().unwrap()
             io.github.kotlinmania.tokio.spawn(run {
-                PollFn({ cx -> h2.pollClosed(cx) })
+                pollFn({ cx -> h2.pollClosed(cx) })
             })
             val body = req.intoBody()
             val gotRst =
@@ -1553,7 +1555,7 @@ public class ClientConnTests {
             rstTx.send(gotRst)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         val req1 = Request.post("http://localhost/").body(Full.new(Bytes.from(Vec.fromElem(120u.toUByte(), 50, PrimitiveLayouts.U8)))).unwrap()
         val res = timeout(Duration.fromMillis(5uL), client.sendRequest(req1))
@@ -1667,7 +1669,7 @@ public class ClientConnTests {
             }
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake<BoxBody<Bytes, Error>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<BoxBody<Bytes, Error>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         // Request A: streaming body that sends STREAM_A_LEN bytes and then
         // stays open, waiting for more data. This fills the advertised
@@ -1776,14 +1778,14 @@ public class ClientConnTests {
             }
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = conn.http2.Builder.new(TokioExecutor).handshake<Full<Bytes>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<Full<Bytes>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         // Stream A: a tunnel that writes STREAM_A_LEN bytes and then stays
         // open, leaving one byte of connection window.
         val reqA = Request.connect("localhost").body(Full.new(Bytes.new())).unwrap()
         val resA = client.sendRequest(reqA).expect("send_request A")
         check(resA.status() == StatusCode.OK)
-        val upgraded = TokioIo.new(Upgrade.on(resA).unwrap())
+        val upgraded = TokioIo.new(on(resA).unwrap())
         upgraded.writeAll(Vec.fromElem(65u.toUByte(), STREAM_A_LEN, PrimitiveLayouts.U8)).expect("write to tunnel")
         timeout(Duration.fromSecs(5uL), streamAFullRx).expect("server should receive all of stream A in time").expect("stream_a_full_rx")
         // Let the tunnel's send task park waiting for more writes.
@@ -1849,7 +1851,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -1893,7 +1895,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -1972,7 +1974,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2016,7 +2018,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_query" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_query" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2098,7 +2100,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2142,7 +2144,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_implicitly_empty" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_implicitly_empty" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2226,7 +2228,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2270,7 +2272,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2354,7 +2356,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2398,7 +2400,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_transfer_encoding_repair" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_transfer_encoding_repair" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2485,7 +2487,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2529,7 +2531,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_http10" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_http10" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2607,7 +2609,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2651,7 +2653,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_with_trailer" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_with_trailer" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2729,7 +2731,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2773,7 +2775,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_with_multiple_trailers" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_chunked_with_multiple_trailers" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2858,7 +2860,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -2902,7 +2904,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_req_body_chunked_with_trailer" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_req_body_chunked_with_trailer" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -2987,7 +2989,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3031,7 +3033,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_req_body_chunked_with_trailer_titlecase" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_req_body_chunked_with_trailer_titlecase" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3112,7 +3114,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3156,7 +3158,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_trailer" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_trailer" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3242,7 +3244,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3286,7 +3288,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_trailer_titlecase" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_trailer_titlecase" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3372,7 +3374,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3416,7 +3418,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_pathological_trailers" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_res_body_chunked_with_pathological_trailers" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3537,7 +3539,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3581,7 +3583,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_sized" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_sized" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3662,7 +3664,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3706,7 +3708,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_unknown" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_unknown" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3793,7 +3795,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3837,7 +3839,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_unknown_http10" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_get_req_body_unknown_http10" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -3921,7 +3923,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -3965,7 +3967,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_sized" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_sized" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4049,7 +4051,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4093,7 +4095,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_chunked" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_chunked" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4174,7 +4176,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4218,7 +4220,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_unknown" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_unknown" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4299,7 +4301,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4343,7 +4345,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_empty" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_post_empty" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4421,7 +4423,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4465,7 +4467,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_head_ignores_body" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_head_ignores_body" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4543,7 +4545,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4587,7 +4589,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_response_transfer_encoding_not_chunked" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_response_transfer_encoding_not_chunked" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4666,7 +4668,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4710,7 +4712,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_pipeline_responses_extra" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_pipeline_responses_extra" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4824,7 +4826,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4868,7 +4870,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_100_continue" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_100_continue" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -4946,7 +4948,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -4990,7 +4992,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_connect_method" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_connect_method" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5068,7 +5070,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -5112,7 +5114,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_connect_method_with_absolute_uri" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_connect_method_with_absolute_uri" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5190,7 +5192,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         builder.setHost(false)
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
@@ -5235,7 +5237,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_set_host_false" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_set_host_false" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5316,7 +5318,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         builder.titleCaseHeaders(true)
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
@@ -5361,7 +5363,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_set_http1_title_case_headers" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_set_http1_title_case_headers" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5449,7 +5451,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -5493,7 +5495,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_handles_contentlength_values_on_same_line" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_handles_contentlength_values_on_same_line" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5571,7 +5573,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         builder.http09Responses(true)
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
@@ -5616,7 +5618,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_allows_http09_when_requested" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_allows_http09_when_requested" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5694,7 +5696,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         builder.allowObsoleteMultilineHeadersInResponses(true)
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
@@ -5739,7 +5741,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_obs_fold_headers" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_obs_fold_headers" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5822,7 +5824,7 @@ public class ClientTests {
             
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -5866,7 +5868,7 @@ public class ClientTests {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_hop_by_hop_headers" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_hop_by_hop_headers" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -5947,7 +5949,7 @@ private object ClientRequiresAbsoluteUriScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -5991,7 +5993,7 @@ private object ClientRequiresAbsoluteUriScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_requires_absolute_uri" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_requires_absolute_uri" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6073,7 +6075,7 @@ private object ClientErrorUnexpectedEofScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6117,7 +6119,7 @@ private object ClientErrorUnexpectedEofScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_unexpected_eof" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_unexpected_eof" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6199,7 +6201,7 @@ private object ClientErrorParseVersionScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6243,7 +6245,7 @@ private object ClientErrorParseVersionScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_version" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_version" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6325,7 +6327,7 @@ private object ClientErrorParseTooLargeScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6369,7 +6371,7 @@ private object ClientErrorParseTooLargeScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_too_large" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_too_large" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6457,7 +6459,7 @@ private object ClientErrorParseStatusOutOfRangeScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6501,7 +6503,7 @@ private object ClientErrorParseStatusOutOfRangeScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_status_out_of_range" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_status_out_of_range" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6583,7 +6585,7 @@ private object ClientErrorParseStatusSyntacticallyInvalidScope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6627,7 +6629,7 @@ private object ClientErrorParseStatusSyntacticallyInvalidScope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_status_syntactically_invalid" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_error_parse_status_syntactically_invalid" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6712,7 +6714,7 @@ private object ClientH1RejectsHttp2Scope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6756,7 +6758,7 @@ private object ClientH1RejectsHttp2Scope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_h1_rejects_http2" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_h1_rejects_http2" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6841,7 +6843,7 @@ private object ClientAlwaysRejectsHttp09Scope {
 
                             public open fun derefMut(): Builder = this.inner
                         }
-                        fun builderNew(): Builder = Builder(inner = Client.http1.Builder.new(), setHost = true, http09Responses = false)
+                        fun builderNew(): Builder = Builder(inner = builderNew(), setHost = true, http09Responses = false)
                         val builder = builderNew()
                         if (req.version() == Version.HTTP_09 && !builder.http09Responses) {
                             return Result.Err(Error.UnsupportedVersion)
@@ -6885,7 +6887,7 @@ private object ClientAlwaysRejectsHttp09Scope {
                         Result.Ok(resp)
                     }
                 val (tx, rx) = channel()
-                val thread = Builder.new().name((RustAllocString.from("tcp-server<" + "client_always_rejects_http09" + ">")).asStr())
+                val thread = io.github.kotlinmania.rustlang.std.thread.builder.Builder.new().name((RustAllocString.from("tcp-server<" + "client_always_rejects_http09" + ">")).asStr())
                 thread.spawn({
                     var inc = server.accept().expect("accept").first
                     inc.setReadTimeout(Duration.fromSecs(5uL)).expect("set_read_timeout")
@@ -6963,7 +6965,7 @@ private object Http2ShutdownDrainsQueuedRequestBeforeResolvingScope {
         timeout(Duration.fromSecs(5uL), connectionTask).expect("transport task should finish")
         val response = client.trySendRequest(Request.new(Empty.new()))
         val firstPoll =
-            PollFn({ cx ->
+            pollFn({ cx ->
                 // Force the dispatch receiver to yield even though a request is queued.
                 while (true) {
                     val budget = consumeBudget()
@@ -6990,14 +6992,14 @@ private object Http2RespondsBeforeConsumingRequestBodyWithTrailersScope {
      */
     public open class TrailersBody(
         public var value: HeaderMap?,
-    ) : io.github.kotlinmania.hyper.body.Body {
+    ) : Body {
         public var field0: HeaderMap?
             get() = value
             set(v) {
                 value = v
             }
 
-        public open fun pollFrame(cx: Context): Poll<Result<Frame<Bytes>, io.github.kotlinmania.hyper.Error>?> =
+        public open fun pollFrame(cx: Context): Poll<Result<Frame<Bytes>, io.github.kotlinmania.hyper.error.Error>?> =
             when (val matchVal = this.value.also { this.value = null }) {
                 null -> {
                     Poll.Ready(null)
@@ -7022,11 +7024,11 @@ private object Http2RespondsBeforeConsumingRequestBodyWithTrailersScope {
         // It's normal case to decline the request due to headers or size of the body.
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(listener.accept().unwrap().first)
-            server.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
                 val trailers = HeaderMap.new()
                 trailers.insert("grpc", HeaderValue.fromStatic("0"))
                 val body = TrailersBody(trailers)
-                Result.Ok<Any?, io.github.kotlinmania.hyper.Error>(Response.new(body))
+                Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(body))
             } })).expect("serve_connection")
         })
         val io = tcpConnect(addr).expect("tcp connect")

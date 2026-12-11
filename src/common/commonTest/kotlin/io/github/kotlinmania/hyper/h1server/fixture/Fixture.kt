@@ -3,12 +3,15 @@ package io.github.kotlinmania.hyper.h1server.fixture
 
 import io.github.kotlinmania.futuresutil.stream.Iter
 import io.github.kotlinmania.httpbodyutil.StreamBody
-import io.github.kotlinmania.hyper.Response
-import io.github.kotlinmania.hyper.Rt
 import io.github.kotlinmania.hyper.StatusCode
 import io.github.kotlinmania.hyper.body.Bytes
 import io.github.kotlinmania.hyper.body.Frame
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.error.Error
+import io.github.kotlinmania.hyper.ext.informational.Response
+import io.github.kotlinmania.hyper.rt.io.Read
+import io.github.kotlinmania.hyper.rt.io.Write
+import io.github.kotlinmania.hyper.server.Builder
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.rustlang.alloc.alloc.Global
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
 import io.github.kotlinmania.rustlang.alloc.io.error.new
@@ -16,7 +19,6 @@ import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.convert.Infallible
-import io.github.kotlinmania.rustlang.core.error.Error
 import io.github.kotlinmania.rustlang.core.io.error.ErrorKind
 import io.github.kotlinmania.rustlang.core.mem.PrimitiveLayouts
 import io.github.kotlinmania.rustlang.core.result.Result
@@ -61,8 +63,8 @@ public open class Client internal constructor(
     }
 }
 
-public fun <S> run(server: S, client: Client, config: TestConfig) where S : Rt.Read<S>, S : Rt.Write<S> {
-    val httpBuilder = http1.Builder.new()
+public fun <S> run(server: S, client: Client, config: TestConfig) where S : Read<S>, S : Write<S> {
+    val httpBuilder = Builder.new()
     httpBuilder.maxBufSize(config.chunkSize)
     val totalChunks = config.totalChunks
     val chunkSize = config.chunkSize

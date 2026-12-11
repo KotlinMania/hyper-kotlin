@@ -245,13 +245,13 @@ public open class Ponger internal constructor(
                         null -> {}
                         else -> {
                             val ka2 = matchVal4
-                            run {
-                                val matchVal5 = ka2.maybeTimeout(cx)
-                                if (matchVal5 is Result.Err && matchVal5.errValue() is KeepAliveTimedOut) {
+                            when (val matchVal5 = ka2.maybeTimeout(cx)) {
+                                is Result.Err -> {
                                     this.keepAlive = null
                                     locked.isKeepAliveTimedOut = true
                                     return Poll.Ready(Ponged.KeepAliveTimedOut)
                                 }
+                                else -> {}
                             }
                         }
                     }

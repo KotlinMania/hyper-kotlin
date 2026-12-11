@@ -2,15 +2,16 @@
 package io.github.kotlinmania.hyper.unbufferedstream
 
 import io.github.kotlinmania.hyper.h1server.fixture.Client
-import io.github.kotlinmania.hyper.h1server.new
-import io.github.kotlinmania.hyper.rt.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.io.Read
+import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.io.Write
 import io.github.kotlinmania.hyper.support.TestConfig
 import io.github.kotlinmania.hyper.unbufferedstream.mod.StreamReadHalf
-import io.github.kotlinmania.hyper.unbufferedstream.mod.fixture
 import io.github.kotlinmania.hyper.unbufferedstream.mod.initTracing
 import io.github.kotlinmania.pinprojectlite.pinProject
 import io.github.kotlinmania.rustlang.alloc.alloc.Global
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
+import io.github.kotlinmania.rustlang.alloc.io.error.new
 import io.github.kotlinmania.rustlang.alloc.io.error.other
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.core.future.future.Future

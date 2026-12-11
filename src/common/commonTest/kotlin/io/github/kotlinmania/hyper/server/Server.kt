@@ -32,27 +32,27 @@ import io.github.kotlinmania.httpbodyutil.Empty
 import io.github.kotlinmania.httpbodyutil.Full
 import io.github.kotlinmania.httpbodyutil.StreamBody
 import io.github.kotlinmania.httpbodyutil.combinators.BoxBody
-import io.github.kotlinmania.hyper.Ext
 import io.github.kotlinmania.hyper.Method
-import io.github.kotlinmania.hyper.Response
-import io.github.kotlinmania.hyper.Rt
+import io.github.kotlinmania.hyper.Request
 import io.github.kotlinmania.hyper.StatusCode
-import io.github.kotlinmania.hyper.Upgrade
 import io.github.kotlinmania.hyper.Uri
 import io.github.kotlinmania.hyper.Version
 import io.github.kotlinmania.hyper.body.Body
 import io.github.kotlinmania.hyper.body.Frame
-import io.github.kotlinmania.hyper.h1server.fixture.Client
-import io.github.kotlinmania.hyper.rt.Timer
+import io.github.kotlinmania.hyper.ext.informational.Response
+import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
+import io.github.kotlinmania.hyper.rt.timer.Sleep
+import io.github.kotlinmania.hyper.rt.timer.Timer
 import io.github.kotlinmania.hyper.server.support.TokioExecutor
 import io.github.kotlinmania.hyper.server.support.TokioIo
 import io.github.kotlinmania.hyper.server.support.TokioTimer
 import io.github.kotlinmania.hyper.server.support.runtime
 import io.github.kotlinmania.hyper.server.support.trailers.StreamBodyWithTrailers
-import io.github.kotlinmania.hyper.service.Service
-import io.github.kotlinmania.hyper.service.serviceFn
+import io.github.kotlinmania.hyper.service.service.Service
+import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.hyper.support.trailers.setTrailers
 import io.github.kotlinmania.hyper.support.trailers.sizeHint
+import io.github.kotlinmania.hyper.upgrade.on
 import io.github.kotlinmania.prettyenvlogger.tryInit
 import io.github.kotlinmania.rustlang.alloc.alloc.Global
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
@@ -63,7 +63,6 @@ import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.alloc.vec.withCapacity
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.error.Error
-import io.github.kotlinmania.rustlang.core.error.Request
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.io.error.ErrorKind
 import io.github.kotlinmania.rustlang.core.io.write.Write
@@ -113,9 +112,9 @@ import io.github.kotlinmania.tokio.spawn
 import io.github.kotlinmania.tokio.sync.mpsc.channel
 import io.github.kotlinmania.tokio.sync.mpsc.unboundedChannel
 import io.github.kotlinmania.tokio.time.timeout
-import io.github.kotlinmania.hyper.body.Incoming as IncomingBody
-import io.github.kotlinmania.hyper.rt.Read as AsyncRead
-import io.github.kotlinmania.hyper.rt.Write as AsyncWrite
+import io.github.kotlinmania.hyper.body.incoming.Incoming as IncomingBody
+import io.github.kotlinmania.hyper.rt.io.Read as AsyncRead
+import io.github.kotlinmania.hyper.rt.io.Write as AsyncWrite
 import io.github.kotlinmania.rustlang.std.net.TcpListener as StdTcpListener
 import io.github.kotlinmania.tokio.net.TcpListener as TkTcpListener
 import io.github.kotlinmania.tokio.net.TcpStream as TkTcpStream
@@ -367,9 +366,9 @@ public open class Serve internal constructor(
 
     public open fun body(): Vec<UByte, Global> = this.tryBody().expect("body")
 
-    public open fun bodyErr(): io.github.kotlinmania.rustlang.core.error.Error = this.tryBody().expectErr("body_err")
+    public open fun bodyErr(): io.github.kotlinmania.hyper.error.Error = this.tryBody().expectErr("body_err")
 
-    public open fun tryBody(): Result<Vec<UByte, Global>, io.github.kotlinmania.rustlang.core.error.Error> {
+    public open fun tryBody(): Result<Vec<UByte, Global>, io.github.kotlinmania.hyper.error.Error> {
         val buf = Vec.new<UByte>(PrimitiveLayouts.U8)
         while (true) {
             run {
@@ -383,7 +382,7 @@ public open class Serve internal constructor(
                     matchVal is Result.Ok && matchVal.okValue() is Msg.Error -> {
                         val okValueVal1 = matchVal.okValue()
                         val (e) = okValueVal1 as Msg.Error
-                        return Result.Err<Vec<UByte, Global>, io.github.kotlinmania.rustlang.core.error.Error>(e)
+                        return Result.Err<Vec<UByte, Global>, io.github.kotlinmania.hyper.error.Error>(e)
                     }
                     matchVal is Result.Ok && matchVal.okValue() == Msg.End -> {
                         break
@@ -396,7 +395,7 @@ public open class Serve internal constructor(
                 }
             }
         }
-        return Result.Ok<Vec<UByte, Global>, io.github.kotlinmania.rustlang.core.error.Error>(buf)
+        return Result.Ok<Vec<UByte, Global>, io.github.kotlinmania.hyper.error.Error>(buf)
     }
 
     public open fun trailers(): HeaderMap = this.trailersRx.recv().expect("trailers")
@@ -536,7 +535,7 @@ public open class TestService internal constructor(
 
     public open fun clone(): TestService = TestService(tx, trailersTx, reply)
 
-    public open fun call(req: Request<IncomingBody>): BoxFuture {
+    public override fun call(req: Request<IncomingBody>): BoxFuture {
         val tx = this.tx.clone()
         val trailersTx = this.trailersTx.clone()
         val replies = this.reply.clone()
@@ -627,7 +626,7 @@ public sealed class Reply {
         public var value: StatusCode,
     ) : Reply()
     public data class ReasonPhrase(
-        public var value: Ext.ReasonPhrase,
+        public var value: io.github.kotlinmania.hyper.ext.h1reasonphrase.ReasonPhrase,
     ) : Reply()
     public data class Version(
         public var value: io.github.kotlinmania.hyper.Version,
@@ -694,7 +693,7 @@ public sealed class Msg {
         }
     }
     public data class Error(
-        public var value: io.github.kotlinmania.rustlang.core.error.Error,
+        public var value: io.github.kotlinmania.hyper.error.Error,
     ) : Msg()
     public data object End : Msg()
 }
@@ -702,7 +701,7 @@ public sealed class Msg {
 public val HELLO: String = "hello"
 
 public open class HelloWorld : Service<Request<IncomingBody>> {
-    public open fun call(req: Request<IncomingBody>): Ready<Result<Response<Full<Bytes>>, io.github.kotlinmania.rustlang.core.error.Error>> {
+    public override fun call(req: Request<IncomingBody>): Ready<Result<Response<Full<Bytes>>, io.github.kotlinmania.hyper.error.Error>> {
         val response = Response.new(Full.new(HELLO))
         return ok(response)
     }
@@ -879,7 +878,7 @@ public fun <T : AsyncWrite, D> DebugStream<T, D>.pollFlush(cx: Context): Poll<Re
 
 public fun <T : AsyncWrite, D> DebugStream<T, D>.pollShutdown(cx: Context): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.stream).pollShutdown(cx)
 
-public fun <T : AsyncRead, D> DebugStream<T, D>.pollRead(cx: Context, buf: Rt.ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.stream).pollRead(cx, buf)
+public fun <T : AsyncRead, D> DebugStream<T, D>.pollRead(cx: Context, buf: ReadBufCursor): Poll<Result<Unit, io.github.kotlinmania.rustlang.core.io.error.Error>> = Pin.new(this.stream).pollRead(cx, buf)
 
 public open class Dropped(
     public var value: AtomicBool,
@@ -915,7 +914,7 @@ public open class TestClient(
         return this
     }
 
-    public open fun get(uri: Uri): Result<Response<IncomingBody>, io.github.kotlinmania.rustlang.core.error.Error> =
+    public open fun get(uri: Uri): Result<Response<IncomingBody>, io.github.kotlinmania.hyper.error.Error> =
         this.request(
             Request
                 .builder()
@@ -925,18 +924,18 @@ public open class TestClient(
                 .unwrap(),
         )
 
-    public open fun request(req: Request<Empty<Bytes>>): Result<Response<IncomingBody>, io.github.kotlinmania.rustlang.core.error.Error> {
+    public open fun request(req: Request<Empty<Bytes>>): Result<Response<IncomingBody>, io.github.kotlinmania.hyper.error.Error> {
         val host = req.uri().host().expect("uri has no host")
         val port = req.uri().portU16().expect("uri has no port")
         val stream = TokioIo.new(TkTcpStream.connect(RustAllocString.from("$host:$port")).unwrap())
         return if (this.http2Only) {
-            var (sender, conn) = Client.conn.http2.Builder.new(TokioExecutor).handshake(stream).unwrap()
+            var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(stream).unwrap()
             io.github.kotlinmania.tokio.task.spawn(run {
                 conn.unwrap()
             })
             sender.sendRequest(req)
         } else {
-            var (sender1, conn1) = Client.conn.http1.Builder.new().handshake(stream).unwrap()
+            var (sender1, conn1) = io.github.kotlinmania.hyper.client.conn.http1.Builder.new().handshake(stream).unwrap()
             io.github.kotlinmania.tokio.task.spawn(run {
                 conn1.unwrap()
             })
@@ -979,9 +978,9 @@ public class ServerTests {
             val service1 =
                 serviceFn({ req: Request<IncomingBody> ->
                     bodyTx1.trySend(req.intoBody()).unwrap()
-                    Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(Response.new(Empty.new())))
+                    Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Empty.new())))
                 })
-            val server1 = spawn(http2.Builder.new(TokioExecutor).serveConnection(TokioIo.new(serverIo1), service1))
+            val server1 = spawn(Builder.new(TokioExecutor).serveConnection(TokioIo.new(serverIo1), service1))
             var (client1, connection2) = handshake(clientIo1).unwrap()
             val connection3 = spawn(connection2)
             var request1 = Request.post("https://localhost/")
@@ -1357,7 +1356,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().expect("accept")
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, serviceFn({ req ->
+        Builder.new().serveConnection(socket1, serviceFn({ req ->
             check(req.headers()["expect"] == "100-continue")
             // But! We're never going to poll the body!
             drop(req)
@@ -1481,7 +1480,7 @@ public class ServerTests {
                 check(sbuf.contains("connection: close\r\n")) { "response should have sent close: $sbuf" }
             })
         val serverIo1 = TokioIo.new(serverIo)
-        val srv = http1.Builder.new().serveConnection(serverIo1, HelloWorld())
+        val srv = Builder.new().serveConnection(serverIo1, HelloWorld())
         trySelect(srv, rx1).then({ r -> when {
             r is Result.Ok && r.okValue() is Either.Left -> error("expected rx first")
             r is Result.Ok && r.okValue() is Either.Right -> {
@@ -1525,7 +1524,7 @@ public class ServerTests {
         val dropped2 = dropped.clone()
         val (socket, _) = listener.accept().unwrap()
         val transport = DebugStream(stream = TokioIo.new(socket), debug = dropped2)
-        val server = http1.Builder.new().serveConnection(transport, HelloWorld())
+        val server = Builder.new().serveConnection(transport, HelloWorld())
         val fut =
             trySelect(server, rx1).then({ r -> when {
                 r is Result.Ok && r.okValue() is Either.Left -> error("expected rx first")
@@ -1570,9 +1569,9 @@ public class ServerTests {
         val (upgradesTx, upgradesRx) = io.github.kotlinmania.rustlang.std.sync.mpsc.channel()
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 upgradesTx.send(onUpgrade)
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(101)
                     .header("upgrade", "foobar")
@@ -1581,7 +1580,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        val conn = http1.Builder.new().serveConnection(socket1, svc).withUpgrades()
+        val conn = Builder.new().serveConnection(socket1, svc).withUpgrades()
         (conn).unwrap()
         val onUpgrade = upgradesRx.recv().unwrap()
         // wait so that we don't write until other side saw 101 response
@@ -1602,7 +1601,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, HelloWorld()).expect("empty parse eof is ok")
+        Builder.new().serveConnection(socket1, HelloWorld()).expect("empty parse eof is ok")
     }
 
     @kotlin.test.Test
@@ -1614,7 +1613,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, HelloWorld()).expectErr("partial parse eof is error")
+        Builder.new().serveConnection(socket1, HelloWorld()).expectErr("partial parse eof is error")
     }
 
     @kotlin.test.Test
@@ -1632,9 +1631,9 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1
-            .Builder.new().halfClose(true).serveConnection(socket1, serviceFn({
-                TokioTimer.sleep(Duration.fromMillis(500uL)).map({ Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(Response.new(Empty.new())) })
+        Builder
+            .new().halfClose(true).serveConnection(socket1, serviceFn({
+                TokioTimer.sleep(Duration.fromMillis(500uL)).map({ Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Empty.new())) })
             }))
             .unwrap()
         t1.join().expect("client thread")
@@ -1649,7 +1648,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().halfClose(false).serveConnection(socket1, serviceFn({
+        Builder.new().halfClose(false).serveConnection(socket1, serviceFn({
             TokioTimer.sleep(Duration.fromSecs(2uL)).map({
                 error("response future should have been dropped")
             })
@@ -1669,7 +1668,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, serviceFn({ Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(Response
+        Builder.new().serveConnection(socket1, serviceFn({ Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response
             .builder()
             .status(StatusCode.CONTINUE)
             .body(Empty.new())
@@ -1704,8 +1703,8 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1
-                .Builder.new()
+            Builder
+                .new()
                 .timer(TokioTimer)
                 .headerReadTimeout(Duration.fromSecs(5uL)).serveConnection(socket1, serviceFn({
                 val res =
@@ -1714,7 +1713,7 @@ public class ServerTests {
                         .status(200)
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         conn.withoutShutdown().expectErr("header timeout")
     }
@@ -1732,8 +1731,8 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1
-                .Builder.new()
+            Builder
+                .new()
                 .timer(TokioTimer)
                 .headerReadTimeout(Duration.fromSecs(2uL))
                 .serveConnection(socket1, unreachableService())
@@ -1760,8 +1759,8 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1
-                .Builder.new()
+            Builder
+                .new()
                 .timer(TokioTimer)
                 .headerReadTimeout(Duration.fromSecs(5uL)).serveConnection(socket1, serviceFn({
                 val res =
@@ -1770,7 +1769,7 @@ public class ServerTests {
                         .status(200)
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         check(conn.withoutShutdown().unwrapErr().isTimeout())
     }
@@ -1787,8 +1786,8 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1
-                .Builder.new()
+            Builder
+                .new()
                 .timer(TokioTimer)
                 .headerReadTimeout(Duration.fromSecs(3uL)).serveConnection(socket1, serviceFn({
                 val res =
@@ -1797,7 +1796,7 @@ public class ServerTests {
                         .status(200)
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         check(conn.withoutShutdown().unwrapErr().isTimeout())
     }
@@ -1826,7 +1825,7 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1.Builder.new().serveConnection(socket1, serviceFn({
+            Builder.new().serveConnection(socket1, serviceFn({
                 val res =
                     Response
                         .builder()
@@ -1834,7 +1833,7 @@ public class ServerTests {
                         .header("upgrade", "foobar")
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         val parts = conn.withoutShutdown().unwrap()
         check(parts.readBuf == "eagerly optimistic")
@@ -1866,14 +1865,14 @@ public class ServerTests {
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
         val conn =
-            http1.Builder.new().serveConnection(socket1, serviceFn({
+            Builder.new().serveConnection(socket1, serviceFn({
                 val res =
                     Response
                         .builder()
                         .status(200)
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         val parts = conn.withoutShutdown().unwrap()
         check(parts.readBuf == "eagerly optimistic")
@@ -1908,9 +1907,9 @@ public class ServerTests {
         val (upgradesTx, upgradesRx) = io.github.kotlinmania.rustlang.std.sync.mpsc.channel()
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 upgradesTx.send(onUpgrade)
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(101)
                     .header("upgrade", "foobar")
@@ -1920,7 +1919,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, svc).withUpgrades().unwrap()
+        Builder.new().serveConnection(socket1, svc).withUpgrades().unwrap()
         val onUpgrade = upgradesRx.recv().unwrap()
         // wait so that we don't write until other side saw 101 response
         read101Rx.unwrap()
@@ -1941,13 +1940,13 @@ public class ServerTests {
             val svc =
                 serviceFn({ req: Request<IncomingBody> ->
                     check(req.headers()["upgrade"] == "yolo")
-                    ok<io.github.kotlinmania.rustlang.core.error.Error>(Response.new(Empty.new()))
+                    ok<io.github.kotlinmania.hyper.error.Error>(Response.new(Empty.new()))
                 })
             while (true) {
                 val (socket, _) = listener.accept().unwrap()
                 val socket1 = TokioIo.new(socket)
                 io.github.kotlinmania.tokio.task.spawn(run {
-                    http1.Builder.new().serveConnection(socket1, svc).withUpgrades().expect("server task")
+                    Builder.new().serveConnection(socket1, svc).withUpgrades().expect("server task")
                 })
             }
         })
@@ -1977,12 +1976,12 @@ public class ServerTests {
             var (upgradeTx, upgradeRx) = unboundedChannel()
             val service =
                 serviceFn({ req: Request<IncomingBody> ->
-                    upgradeTx.send(Upgrade.on(req)).unwrap()
+                    upgradeTx.send(on(req)).unwrap()
                     var response = Response.new(Empty.new())
                     response.statusMut() = status
-                    ok<io.github.kotlinmania.rustlang.core.error.Error>(response)
+                    ok<io.github.kotlinmania.hyper.error.Error>(response)
                 })
-            val connection = spawn(http1.Builder.new().serveConnection(TokioIo.new(server), service).withUpgrades())
+            val connection = spawn(Builder.new().serveConnection(TokioIo.new(server), service).withUpgrades())
             timeout(Duration.fromSecs(5uL), run {
                 client.writeAll(request.encodeToByteArray().map { it.toUByte() }).unwrap()
                 val response1 = Vec.fromElem(0, statusLine.length)
@@ -2015,9 +2014,9 @@ public class ServerTests {
         val (upgradesTx, upgradesRx) = io.github.kotlinmania.rustlang.std.sync.mpsc.channel()
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 upgradesTx.send(onUpgrade)
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2025,7 +2024,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, svc).withUpgrades().unwrap()
+        Builder.new().serveConnection(socket1, svc).withUpgrades().unwrap()
         val onUpgrade = upgradesRx.recv().unwrap()
         // wait so that we don't write until other side saw 200
         read200Rx.unwrap()
@@ -2066,7 +2065,7 @@ public class ServerTests {
         })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     upgraded.writeAll("Bread?".encodeToByteArray()).unwrap()
@@ -2075,7 +2074,7 @@ public class ServerTests {
                     check(s(vec) == "Baguette!")
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2083,7 +2082,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
     }
 
     @kotlin.test.Test
@@ -2109,10 +2108,10 @@ public class ServerTests {
                             startedTx2.send(Unit).unwrap()
                             releaseRx2.unwrap()
                         }
-                        Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(Response.new(Full.new(Bytes.fromStatic("hello".encodeToByteArray().map { it.toUByte() }))))
+                        Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Full.new(Bytes.fromStatic("hello".encodeToByteArray().map { it.toUByte() }))))
                     }
                 })
-            val server1 = spawn(http2.Builder.new(TokioExecutor).serveConnection(TokioIo.new(serverIo1), svc1))
+            val server1 = spawn(Builder.new(TokioExecutor).serveConnection(TokioIo.new(serverIo1), svc1))
             var (client2, connection2) = handshake(clientIo1).unwrap()
             val connection3 = spawn(connection2)
             val request3 = Request.get("https://localhost/pending").body(Unit).unwrap()
@@ -2196,7 +2195,7 @@ public class ServerTests {
                         .authority()
                         .unwrap()
                         .toString()
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgradeRes = onUpgrade
                     if (authority == "localhost_0") {
@@ -2222,7 +2221,7 @@ public class ServerTests {
                     check(s(vec) == "Baguette!")
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2230,7 +2229,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
     }
 
     @kotlin.test.Test
@@ -2263,7 +2262,7 @@ public class ServerTests {
         })
         val svc =
             serviceFn(closure2@{ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     upgraded.writeAll("Bread?".encodeToByteArray()).unwrap()
@@ -2274,7 +2273,7 @@ public class ServerTests {
                     check(vec.len() == NO_BREAD.length * 9000 * 2)
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2282,7 +2281,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
     }
 
     @kotlin.test.Test
@@ -2316,7 +2315,7 @@ public class ServerTests {
         })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     upgraded.writeAll("Bread?".encodeToByteArray()).unwrap()
@@ -2325,7 +2324,7 @@ public class ServerTests {
                     check(s(vec) == "Baguette!")
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2333,7 +2332,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
     }
 
     @kotlin.test.Test
@@ -2374,7 +2373,7 @@ public class ServerTests {
             })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     for (unused in 0 until 2000) {
@@ -2382,7 +2381,7 @@ public class ServerTests {
                     }
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2390,7 +2389,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
         clientHandle.unwrap()
     }
 
@@ -2430,13 +2429,13 @@ public class ServerTests {
             })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     upgraded.writeAll(DATA).unwrap()
                     upgraded.shutdown().unwrap()
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2444,7 +2443,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
         clientHandle.unwrap()
     }
 
@@ -2477,7 +2476,7 @@ public class ServerTests {
             })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 val shutdownTx2 = shutdownTx1.clone()
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
@@ -2493,7 +2492,7 @@ public class ServerTests {
                         }
                     }
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2501,7 +2500,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc)
+        io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(socket1, svc)
         clientHandle.unwrap()
     }
 
@@ -2541,7 +2540,7 @@ public class ServerTests {
             })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 val writeErrTx2 = writeErrTx1.clone()
                 val resetRx2 = resetRx1.clone()
                 spawn(run {
@@ -2564,7 +2563,7 @@ public class ServerTests {
                         }
                     }
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2572,7 +2571,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc)
+        io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(socket1, svc)
         clientHandle.unwrap()
     }
 
@@ -2616,7 +2615,7 @@ public class ServerTests {
             })
         val svc =
             serviceFn({ req: Request<IncomingBody> ->
-                val onUpgrade = Upgrade.on(req)
+                val onUpgrade = on(req)
                 spawn(run {
                     val upgraded = TokioIo.new(onUpgrade.expect("on_upgrade"))
                     for (unused in 0 until REPEAT) {
@@ -2627,7 +2626,7 @@ public class ServerTests {
                     val n = upgraded.read(responseBuf.asMutSlice()).unwrap()
                     check(((responseBuf).asSlice().subList(0, n)) == "client done".encodeToByteArray())
                 })
-                ok<io.github.kotlinmania.rustlang.core.error.Error>(Response
+                ok<io.github.kotlinmania.hyper.error.Error>(Response
                     .builder()
                     .status(200)
                     .body(Empty.new())
@@ -2635,7 +2634,7 @@ public class ServerTests {
             })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http2.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
+        io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(socket1, svc).unwrap()
         clientHandle.unwrap()
     }
 
@@ -2652,7 +2651,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, HelloWorld()).expectErr("HTTP parse error")
+        io.github.kotlinmania.hyper.server.Builder.new().serveConnection(socket1, HelloWorld()).expectErr("HTTP parse error")
     }
 
     @kotlin.test.Test
@@ -2668,21 +2667,21 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().serveConnection(socket1, HelloWorld()).expectErr("illegal Content-Length should error")
+        io.github.kotlinmania.hyper.server.Builder.new().serveConnection(socket1, HelloWorld()).expectErr("illegal Content-Length should error")
     }
 
     @kotlin.test.Test
     public fun maxBufSizePanicTooSmall() {
         kotlin.test.assertFails(block = fun() {
             val MAX: Int = 8191
-            http1.Builder.new().maxBufSize(MAX)
+            io.github.kotlinmania.hyper.server.Builder.new().maxBufSize(MAX)
         })
     }
 
     @kotlin.test.Test
     public fun maxBufSizeNoPanic() {
         val MAX: Int = 8193
-        http1.Builder.new().maxBufSize(MAX)
+        io.github.kotlinmania.hyper.server.Builder.new().maxBufSize(MAX)
     }
 
     @kotlin.test.Test
@@ -2700,7 +2699,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().maxBufSize(MAX).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
+        io.github.kotlinmania.hyper.server.Builder.new().maxBufSize(MAX).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
     }
 
     @kotlin.test.Test
@@ -2721,7 +2720,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().maxBufSize(MAX).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
+        io.github.kotlinmania.hyper.server.Builder.new().maxBufSize(MAX).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
     }
 
     @kotlin.test.Test
@@ -2740,7 +2739,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().maxHeaderSize(MAX_HEADER).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
+        io.github.kotlinmania.hyper.server.Builder.new().maxHeaderSize(MAX_HEADER).serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error")
     }
 
     @kotlin.test.Test
@@ -2757,7 +2756,7 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1.Builder.new().maxHeaderSize(MAX_HEADER).serveConnection(socket1, HelloWorld()).expect("should succeed")
+        io.github.kotlinmania.hyper.server.Builder.new().maxHeaderSize(MAX_HEADER).serveConnection(socket1, HelloWorld()).expect("should succeed")
     }
 
     @kotlin.test.Test
@@ -2777,8 +2776,8 @@ public class ServerTests {
         })
         val (socket, _) = listener.accept().unwrap()
         val socket1 = TokioIo.new(socket)
-        http1
-            .Builder.new()
+        io
+            .github.kotlinmania.hyper.server.Builder.new()
             .maxBufSize(MAX_BUF)
             .maxHeaderSize(MAX_HEADER)
             .serveConnection(socket1, HelloWorld()).expectErr("should TooLarge error even with large max_buf_size")
@@ -2790,7 +2789,7 @@ public class ServerTests {
         spawn(run {
             val socket = listener.accept().unwrap().first
             val socket1 = TokioIo.new(socket)
-            val future = http1.Builder.new().serveConnection(socket1, HelloWorld())
+            val future = io.github.kotlinmania.hyper.server.Builder.new().serveConnection(socket1, HelloWorld())
             pin(future)
             future.asMut().gracefulShutdown()
             future.unwrap()
@@ -2873,7 +2872,7 @@ public class ServerTests {
         val b = listOf(err<Bytes, BoxError>(io.github.kotlinmania.h2.codec.Error.from(Reason.INADEQUATE_SECURITY)))
         server.reply().bodyStream(b)
         val rt = runtime()
-        val err: io.github.kotlinmania.rustlang.core.error.Error =
+        val err: io.github.kotlinmania.hyper.error.Error =
             rt
                 .blockOn(
                     run {
@@ -2959,8 +2958,8 @@ public class ServerTests {
         val (socket, _) = listener.accept().expect("accept")
         val socket1 = TokioIo.new(socket)
         val err =
-            http2
-                .Builder.new(TokioExecutor)
+            io
+                .github.kotlinmania.hyper.server.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
@@ -2975,15 +2974,15 @@ public class ServerTests {
         spawn(run {
             val (socket, _) = listener.accept().expect("accept")
             val socket1 = TokioIo.new(socket)
-            http2
-                .Builder.new(TokioExecutor)
+            io
+                .github.kotlinmania.hyper.server.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .serveConnection(socket1, HelloWorld()).expect("serve_connection")
         })
         val tcp = TokioIo.new(connectAsync(addr))
-        var (client, conn) = Client.conn.http2.Builder.new(TokioExecutor).handshake(tcp).expect("http handshake")
+        var (client, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(tcp).expect("http handshake")
         spawn(run {
             conn.expect("client conn")
         })
@@ -2998,8 +2997,8 @@ public class ServerTests {
         spawn(run {
             val (socket, _) = listener.accept().expect("accept")
             val socket1 = TokioIo.new(socket)
-            http2
-                .Builder.new(TokioExecutor)
+            io
+                .github.kotlinmania.hyper.server.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .autoDateHeader(false)
@@ -3007,7 +3006,7 @@ public class ServerTests {
                 .serveConnection(socket1, HelloWorld()).expect("serve_connection")
         })
         val tcp = TokioIo.new(connectAsync(addr))
-        var (client, conn) = Client.conn.http2.Builder.new(TokioExecutor).handshake(tcp).expect("http handshake")
+        var (client, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(tcp).expect("http handshake")
         spawn(run {
             conn.expect("client conn")
         })
@@ -3023,8 +3022,8 @@ public class ServerTests {
         spawn(run {
             val (socket, _) = listener.accept().expect("accept")
             val socket1 = TokioIo.new(socket)
-            http2
-                .Builder.new(TokioExecutor)
+            io
+                .github.kotlinmania.hyper.server.Builder.new(TokioExecutor)
                 .timer(TokioTimer)
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
@@ -3227,17 +3226,17 @@ private object HeaderReadTimeoutReusesTimerScope {
                 value = v
             }
 
-        public open fun sleep(duration: Duration): Pin<Rt.Sleep> {
+        public open fun sleep(duration: Duration): Pin<Sleep> {
             this.value.fetchAdd(1, Ordering.SeqCst)
             return TokioTimer.sleep(duration)
         }
 
-        public open fun sleepUntil(deadline: Instant): Pin<Rt.Sleep> {
+        public open fun sleepUntil(deadline: Instant): Pin<Sleep> {
             this.value.fetchAdd(1, Ordering.SeqCst)
             return TokioTimer.sleepUntil(deadline)
         }
 
-        public open fun reset(sleep: Pin<Rt.Sleep>, newDeadline: Instant) {
+        public open fun reset(sleep: Pin<Sleep>, newDeadline: Instant) {
             TokioTimer.reset(sleep, newDeadline)
         }
 
@@ -3264,8 +3263,8 @@ private object HeaderReadTimeoutReusesTimerScope {
         val socket1 = TokioIo.new(socket)
         val sleeps = AtomicUsize.new(0)
         val conn =
-            http1
-                .Builder.new()
+            Builder
+                .new()
                 .timer(CountingTimer(sleeps.clone()))
                 .headerReadTimeout(Duration.fromSecs(5uL)).serveConnection(socket1, serviceFn({
                 val res =
@@ -3274,7 +3273,7 @@ private object HeaderReadTimeoutReusesTimerScope {
                         .status(200)
                         .body(Empty.new())
                         .unwrap()
-                Ready(Result.Ok<Any?, io.github.kotlinmania.rustlang.core.error.Error>(res))
+                Ready(Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(res))
             }))
         conn.unwrap()
         // one timer per connection - every head after the first resets it

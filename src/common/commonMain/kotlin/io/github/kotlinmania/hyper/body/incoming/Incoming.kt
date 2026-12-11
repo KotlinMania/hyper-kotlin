@@ -35,17 +35,17 @@ public open class Incoming(
 ) : Body {
     public open fun pollFrame(cx: Context): Poll<Result<Frame<Bytes>, Error>?> =
         when (this.kind) {
-            Kind.Empty -> Poll.Ready(null)
+            else -> Poll.Ready(null)
         }
 
     public override fun isEndStream(): Boolean =
         when (this.kind) {
-            Kind.Empty -> true
+            else -> true
         }
 
     public open fun sizeHint(): SizeHint =
         when (this.kind) {
-            Kind.Empty -> SizeHint.withExact(0uL)
+            else -> SizeHint.withExact(0uL)
         }
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> {
@@ -54,7 +54,7 @@ public open class Incoming(
         }
         val builder = DebugTuple(f, "Body")
         when (this.kind) {
-            Kind.Empty -> builder.field(Empty())
+            else -> builder.field(Empty())
         }
         return run {
             builder.finish()
