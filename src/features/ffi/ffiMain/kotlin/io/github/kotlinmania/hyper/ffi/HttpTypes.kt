@@ -14,7 +14,7 @@ import io.github.kotlinmania.http.version.Version
 import io.github.kotlinmania.hyper.UserDataPointer
 import io.github.kotlinmania.hyper.ext.HeaderCaseMap
 import io.github.kotlinmania.hyper.ext.OriginalHeaderOrder
-import io.github.kotlinmania.hyper.ext.h1reasonphrase.ReasonPhrase
+import io.github.kotlinmania.hyper.ext.ReasonPhrase
 import io.github.kotlinmania.hyper.ext.onInformationalRaw
 import io.github.kotlinmania.rustlang.alloc.boxed.Box
 import io.github.kotlinmania.rustlang.alloc.boxed.fromRaw

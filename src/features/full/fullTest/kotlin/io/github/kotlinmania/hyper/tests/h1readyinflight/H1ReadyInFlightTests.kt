@@ -1,15 +1,17 @@
 // port-lint: tests tests/h1_ready_in_flight.rs
-package io.github.kotlinmania.hyper.h1readyinflight
+package io.github.kotlinmania.hyper.tests.h1readyinflight
 
 import io.github.kotlinmania.bytes.bytes.Bytes
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.httpbodyutil.Empty
 import io.github.kotlinmania.hyper.Request
+import io.github.kotlinmania.hyper.client.conn.http1
 import io.github.kotlinmania.hyper.client.conn.http1.Connection
-import io.github.kotlinmania.hyper.client.handshake
+import io.github.kotlinmania.hyper.client.conn.http1.handshake
 import io.github.kotlinmania.hyper.rt.io.Read
 import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
 import io.github.kotlinmania.hyper.rt.io.Write
+import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.io.error.Error
 import io.github.kotlinmania.rustlang.core.mem.ReprKind
 import io.github.kotlinmania.rustlang.core.mem.StructLayout
@@ -27,13 +29,21 @@ import io.github.kotlinmania.tokio.task.yieldNow
 public open class SilentIo : Read<SilentIo>, Write<SilentIo> {
     public override fun byRef(): SilentIo = this
 
-    public override fun pollRead(arg0: Context, arg1: ReadBufCursor): Poll<Result<Unit, Error>> = Poll.Pending
+    public override fun pollRead(arg0: Context, arg1: ReadBufCursor): Poll<Result<Unit, Error>> {
+        return Poll.Pending
+    }
 
-    public override fun pollWrite(arg0: Context, buf: List<UByte>): Poll<Result<Int, Error>> = Poll.Ready(Result.Ok(buf.size))
+    public override fun pollWrite(arg0: Context, buf: List<UByte>): Poll<Result<Int, Error>> {
+        return Poll.Ready(Result.Ok(buf.size))
+    }
 
-    public override fun pollFlush(arg0: Context): Poll<Result<Unit, Error>> = Poll.Ready(Result.Ok<Unit, Any?>(Unit))
+    public override fun pollFlush(arg0: Context): Poll<Result<Unit, Error>> {
+        return Poll.Ready(Result.Ok<Unit, Any?>(Unit))
+    }
 
-    public override fun pollShutdown(arg0: Context): Poll<Result<Unit, Error>> = Poll.Ready(Result.Ok<Unit, Any?>(Unit))
+    public override fun pollShutdown(arg0: Context): Poll<Result<Unit, Error>> {
+        return Poll.Ready(Result.Ok<Unit, Any?>(Unit))
+    }
 
     public companion object {
         public val TYPE_LAYOUT: StructTypeLayout<SilentIo> =
@@ -67,15 +77,15 @@ public class H1ReadyInFlightTests {
     public fun h1ConnectionIsNotReadyWhileARequestIsInFlight() {
         var (sender, conn) = handshake(SilentIo()).unwrap()
         // Idle, the connection finds its queue empty and signals it is ready.
-        pollFn({ cx -> pollConn(conn, cx) })
+        PollFn({ cx -> pollConn(conn, cx) })
         check(sender.isReady())
         // Kept alive: dropping the response future cancels the request.
-        sender.sendRequest(Request.new(Empty.new()))
+        val response = sender.sendRequest(Request.new(Empty.new()))
         check(!sender.isReady())
         // With the coop budget exhausted, polling the queue yields `Pending` even
         // though a request is buffered
         // Readiness must not be re-signaled here
-        pollFn({ cx ->
+        PollFn({ cx ->
             while (true) {
                 val matchVal = pollProceed(cx)
                 if (matchVal !is Poll.Ready) break
@@ -90,7 +100,7 @@ public class H1ReadyInFlightTests {
         yieldNow()
         // With a fresh budget it takes and writes the request, which then waits
         // for a response that never comes.
-        pollFn({ cx -> pollConn(conn, cx) })
+        PollFn({ cx -> pollConn(conn, cx) })
         check(!sender.isReady()) { "connection reports ready with a request in flight" }
     }
 }
