@@ -108,7 +108,7 @@ public open class Recorder internal constructor(
                     shared
                 }
             }
-        val locked = shared1.lock().panicIfPoisoned()
+        val locked = shared1.lock().deref().panicIfPoisoned()
         locked.updateLastReadAt()
         // are we ready to send another bdp ping?
         // if not, we don't need to record bytes either
@@ -149,7 +149,7 @@ public open class Recorder internal constructor(
                     shared
                 }
             }
-        val locked = shared1.lock().panicIfPoisoned()
+        val locked = shared1.lock().deref().panicIfPoisoned()
         locked.updateLastReadAt()
     }
 
