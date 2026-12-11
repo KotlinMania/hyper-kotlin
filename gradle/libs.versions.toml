@@ -13,6 +13,13 @@ kotlinxBenchmark = "0.5.0"
 androidxTestRunner = "1.7.0"
 
 rustLang = "0.3.5"
+bytes = "0.2.5"
+httpBody = "0.1.1"
+http = "0.3.1"
+httparse = "0.1.1"
+tokio = "0.1.2"
+tracing = "0.1.1"
+tokioTest = "0.1.2-generated-tests-20261104"
 
 [plugins]
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "androidKmp" }
@@ -35,12 +42,84 @@ kotlinx-benchmark-runtime = { module = "org.jetbrains.kotlinx:kotlinx-benchmark-
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 
 rust-lang-kotlin = { module = "io.github.kotlinmania:rust-lang-kotlin", version.ref = "rustLang" }
+bytes-kotlin = { module = "io.github.kotlinmania:bytes-kotlin", version.ref = "bytes" }
+http-body-kotlin = { module = "io.github.kotlinmania:http-body-kotlin", version.ref = "httpBody" }
+http-kotlin = { module = "io.github.kotlinmania:http-kotlin", version.ref = "http" }
+httparse-kotlin = { module = "io.github.kotlinmania:httparse-kotlin", version.ref = "httparse" }
+tokio-kotlin = { module = "io.github.kotlinmania:tokio-kotlin", version.ref = "tokio" }
+tracing-kotlin = { module = "io.github.kotlinmania:tracing-kotlin", version.ref = "tracing" }
+tokio-test-kotlin = { module = "io.github.kotlinmania:tokio-test-kotlin", version.ref = "tokioTest" }
 
 [bundles]
 hyper-commonMain = [
   "kotlinx-coroutines-core",
   "collections-immutable",
+  "bytes-kotlin",
+  "http-body-kotlin",
+  "http-kotlin",
+  "httparse-kotlin",
+  "rust-lang-kotlin",
+  "tokio-kotlin",
+  "tracing-kotlin",
 ]
 rust-lang-commonMain = [
+  "rust-lang-kotlin",
+]
+hyper-kotlin-http1-featureMain = [
+  "bytes-kotlin",
+  "http-body-kotlin",
+  "http-kotlin",
+  "httparse-kotlin",
+  "rust-lang-kotlin",
+  "tracing-kotlin",
+]
+hyper-kotlin-http1-featureTest = [
+  "bytes-kotlin",
+  "http-kotlin",
+  "rust-lang-kotlin",
+]
+hyper-kotlin-nightly-featureTest = [
+  "bytes-kotlin",
+  "http-kotlin",
+  "httparse-kotlin",
+  "rust-lang-kotlin",
+  "tokio-kotlin",
+  "tokio-test-kotlin",
+]
+hyper-kotlin-client-or-server-featureMain = [
+  "rust-lang-kotlin",
+]
+hyper-kotlin-http2-featureMain = [
+  "bytes-kotlin",
+  "http-body-kotlin",
+  "http-kotlin",
+  "rust-lang-kotlin",
+  "tokio-kotlin",
+  "tracing-kotlin",
+]
+hyper-kotlin-http2-featureTest = [
+  "bytes-kotlin",
+  "http-kotlin",
+  "rust-lang-kotlin",
+  "tokio-kotlin",
+]
+hyper-kotlin-http1-or-http2-featureMain = [
+  "rust-lang-kotlin",
+]
+hyper-kotlin-http1-or-ffi-featureMain = [
+  "bytes-kotlin",
+  "rust-lang-kotlin",
+]
+hyper-kotlin-client-featureMain = [
+  "http-kotlin",
+]
+hyper-kotlin-ffi-featureMain = [
+  "bytes-kotlin",
+  "http-body-kotlin",
+  "http-kotlin",
+  "rust-lang-kotlin",
+]
+hyper-kotlin-ffi-featureTest = [
+  "http-kotlin",
   "rust-lang-kotlin",
 ]
