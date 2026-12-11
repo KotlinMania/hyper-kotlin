@@ -10,6 +10,7 @@ import io.github.kotlinmania.hyper.client.handshake
 import io.github.kotlinmania.hyper.rt.io.Read
 import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
 import io.github.kotlinmania.hyper.rt.io.Write
+import io.github.kotlinmania.hyper.support.tokiort.poll
 import io.github.kotlinmania.rustlang.core.io.error.Error
 import io.github.kotlinmania.rustlang.core.mem.ReprKind
 import io.github.kotlinmania.rustlang.core.mem.StructLayout

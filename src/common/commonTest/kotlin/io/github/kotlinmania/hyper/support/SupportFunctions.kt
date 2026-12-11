@@ -9,11 +9,11 @@ import io.github.kotlinmania.hyper.server.Conn
 import io.github.kotlinmania.hyper.service.util.serviceFn
 import io.github.kotlinmania.hyper.support.tokiort.TokioExecutor
 import io.github.kotlinmania.hyper.support.tokiort.TokioIo
+import io.github.kotlinmania.hyper.support.tokiort.new
 import io.github.kotlinmania.prettyenvlogger.tryInit
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
 import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
-import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.net.socketaddr.SocketAddr
@@ -89,7 +89,7 @@ internal fun asyncTest(cfg: TestConfig) {
                     })
                 })
             spawn(if (http2Only) {
-                Conn.http2.Builder.new(TokioExecutor).serveConnection(io, service).expect("server error")
+                Conn.http2.Builder.new(TokioExecutor()).serveConnection(io, service).expect("server error")
             } else {
                 Conn.http1.Builder.new().serveConnection(io, service).expect("server error")
             })
@@ -119,7 +119,7 @@ internal fun asyncTest(cfg: TestConfig) {
                 val io1 = TokioIo.new(stream1)
                 val res =
                     if (http2Only) {
-                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
+                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor()).handshake(io1).unwrap()
                         spawn(when (val matchVal = conn) {
                             is Result.Err -> {
                                 val err = matchVal.errValue()
@@ -193,7 +193,7 @@ internal fun naiveProxy(cfg: ProxyConfig): Pair<SocketAddr, Future<Unit>> {
                                 val io1 = TokioIo.new(stream1)
                                 val resp =
                                     if (http2Only) {
-                                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor).handshake(io1).unwrap()
+                                        var (sender, conn) = io.github.kotlinmania.hyper.client.conn.http2.Builder.new(TokioExecutor()).handshake(io1).unwrap()
                                         spawn(when (val matchVal = conn) {
                                             is Result.Err -> {
                                                 val err = matchVal.errValue()
@@ -225,7 +225,7 @@ internal fun naiveProxy(cfg: ProxyConfig): Pair<SocketAddr, Future<Unit>> {
                             }
                         })
                     if (http2Only) {
-                        Conn.http2.Builder.new(TokioExecutor).serveConnection(io, service).unwrap()
+                        Conn.http2.Builder.new(TokioExecutor()).serveConnection(io, service).unwrap()
                     } else {
                         Conn.http1.Builder.new().serveConnection(io, service).unwrap()
                     }

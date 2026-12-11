@@ -10,9 +10,9 @@ import io.github.kotlinmania.hyper.ext.informational.Response
 import io.github.kotlinmania.hyper.h1flushbeforeyield.support.TokioIo
 import io.github.kotlinmania.hyper.server.Builder
 import io.github.kotlinmania.hyper.service.util.serviceFn
+import io.github.kotlinmania.hyper.support.tokiort.new
 import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
-import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.core.convert.Infallible
 import io.github.kotlinmania.rustlang.core.mem.FieldSpec
 import io.github.kotlinmania.rustlang.core.mem.PrimitiveLayouts

@@ -3,14 +3,13 @@ package io.github.kotlinmania.hyper.common.buf
 
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
-import io.github.kotlinmania.rustlang.core.mem.NativeHandleTypeLayout
 import io.github.kotlinmania.rustlang.core.mem.PrimitiveLayouts
 import io.github.kotlinmania.rustlang.core.num.wrappingAdd
 import io.github.kotlinmania.rustlang.core.ptr.constptr.wrappingAdd
 import io.github.kotlinmania.rustlang.core.ptr.eq
 import io.github.kotlinmania.rustlang.core.slice.asPtr
 
-internal fun helloWorldBuf(): BufList<Bytes> = BufList(bufs = Vec.from(listOf(Bytes.from("Hello"), Bytes.from(" "), Bytes.from("World")), NativeHandleTypeLayout<Bytes>()).into())
+internal fun helloWorldBuf(): BufList<Bytes> = BufList(bufs = Vec.from(listOf(Bytes.from("Hello"), Bytes.from(" "), Bytes.from("World"))).into())
 
 public class BufInlineTests {
     @kotlin.test.Test

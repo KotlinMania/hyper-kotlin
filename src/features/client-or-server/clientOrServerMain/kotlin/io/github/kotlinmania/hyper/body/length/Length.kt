@@ -1,6 +1,7 @@
 // port-lint: source body/length.rs
 package io.github.kotlinmania.hyper.body.length
 
+import io.github.kotlinmania.hyper.error.Parse
 import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
 import io.github.kotlinmania.rustlang.core.fmt.Error
 import io.github.kotlinmania.rustlang.core.mem.FieldSpec
@@ -29,6 +30,32 @@ public open class DecodedLength(
     }
 
     override fun hashCode(): Int = this.value.hashCode()
+
+    /**
+     * Converts to an Option<u64> representing a Known or Unknown length.
+     */
+    public open fun intoOpt(): ULong? =
+        when (this) {
+            DecodedLength.CHUNKED, DecodedLength.CLOSE_DELIMITED -> null
+            else -> {
+                val known = this.value
+                known
+            }
+        }
+
+    public open fun subIf(amt: ULong) {
+        when (this) {
+            DecodedLength.CHUNKED, DecodedLength.CLOSE_DELIMITED -> Unit
+            else -> {
+                var known = this.value
+                try {
+                    known -= amt
+                } finally {
+                    this.value = known
+                }
+            }
+        }
+    }
 
     public open fun fmt(f: StringBuilder): Result<Unit, Error> =
         when (this) {
@@ -96,6 +123,12 @@ public open class DecodedLength(
 
         public fun typeLayout(): StructTypeLayout<DecodedLength> = TYPE_LAYOUT
 
+        public fun from(len: ULong?): DecodedLength =
+            (len?.let({ len1 ->
+                // If the length is u64.Max, oh well, just reported chunked.
+                DecodedLength.checkedNew(len1).ok()
+            }) ?: DecodedLength.CHUNKED)
+
         public val CLOSE_DELIMITED: DecodedLength
             get() = DecodedLength(ULong.MAX_VALUE)
 
@@ -104,5 +137,15 @@ public open class DecodedLength(
 
         public val ZERO: DecodedLength
             get() = DecodedLength(0uL)
+
+        /**
+         * Checks the `ULong` is within the maximum allowed for content-length.
+         */
+        public fun checkedNew(len: ULong): Result<DecodedLength, Parse<*>> =
+            if (len <= MAX_LEN) {
+                Result.Ok<DecodedLength, Parse<*>>(DecodedLength(len))
+            } else {
+                Result.Err<DecodedLength, Parse<*>>(Parse.TooLarge)
+            }
     }
 }

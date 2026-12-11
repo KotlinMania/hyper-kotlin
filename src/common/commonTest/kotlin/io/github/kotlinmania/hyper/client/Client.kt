@@ -55,6 +55,9 @@ import io.github.kotlinmania.hyper.proto.h1.conn.Conn
 import io.github.kotlinmania.hyper.rt.io.ReadBufCursor
 import io.github.kotlinmania.hyper.rt.timer.Timer
 import io.github.kotlinmania.hyper.service.util.serviceFn
+import io.github.kotlinmania.hyper.support.tokiort.inner
+import io.github.kotlinmania.hyper.support.tokiort.new
+import io.github.kotlinmania.hyper.support.tokiort.poll
 import io.github.kotlinmania.hyper.support.trailers.pollFrame
 import io.github.kotlinmania.hyper.support.trailers.sizeHint
 import io.github.kotlinmania.hyper.support.trailers.withTrailers
@@ -64,7 +67,6 @@ import io.github.kotlinmania.prettyenvlogger.tryInit
 import io.github.kotlinmania.rustlang.alloc.boxed.pin
 import io.github.kotlinmania.rustlang.alloc.string.RustAllocString
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
-import io.github.kotlinmania.rustlang.alloc.vec.new
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.convert.Infallible
 import io.github.kotlinmania.rustlang.core.fmt.fmt
@@ -423,7 +425,7 @@ public class ClientConnTests {
                 pollFn({ ctx -> Pin.new(res.bodyMut()).pollFrame(ctx) }).map(Option::unwrap)
             })
         val rx = rx1.expect("thread panicked")
-        val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+        val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
         val chunk = rt.blockOn(join(res, rx2).map({ r -> r.first })).unwrap()
         check(chunk.dataRef().unwrap().len() == 5)
     }
@@ -545,7 +547,7 @@ public class ClientConnTests {
                 concat(res)
             })
         val rx = rx1.expect("thread panicked")
-        val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+        val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
         rt.blockOn(join(res, rx2).map({ r -> r.first })).unwrap()
     }
 
@@ -582,7 +584,7 @@ public class ClientConnTests {
                 concat(res)
             })
         val rx = rx1.expect("thread panicked")
-        val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+        val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
         rt.blockOn(join(res, rx2).map({ r -> r.first })).unwrap()
     }
 
@@ -662,7 +664,7 @@ public class ClientConnTests {
                 Result.Ok<Any?, Unit>(Unit)
             })
         val rx = rx1.expect("thread panicked")
-        val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+        val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
         rt.blockOn(join3(res1, res2, rx2).map({ r -> r.first })).unwrap()
     }
 
@@ -701,7 +703,7 @@ public class ClientConnTests {
                     concat(res)
                 })
             val rx = rx1.expect("thread panicked")
-            val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+            val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
             rt.blockOn(join3(untilUpgrade, res, rx2).map({ r -> r.first })).unwrap()
             // should not be ready now
             rt
@@ -774,7 +776,7 @@ public class ClientConnTests {
                     check(body.asRef() == "".encodeToByteArray())
                 })
             val rx = rx1.expect("thread panicked")
-            val rx2 = rx.then({ TokioTimer.sleep(Duration.fromMillis(200uL)) })
+            val rx2 = rx.then({ TokioTimer().sleep(Duration.fromMillis(200uL)) })
             rt.blockOn(join3(untilTunneled, res, rx2).map({ r -> r.first })).unwrap()
             // should not be ready now
             rt
@@ -1003,7 +1005,7 @@ public class ClientConnTests {
             }
         })
         val io = tcpConnect(addr).expect("tcp connect")
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake(io).expect("http handshake")
         spawn(run {
             conn.expect("client conn")
         })
@@ -1021,7 +1023,7 @@ public class ClientConnTests {
         // Trigger the server shutdown...
         shdnTx.send(true)
         // Allow time for graceful shutdown roundtrips...
-        TokioTimer.sleep(Duration.fromMillis(100uL))
+        TokioTimer().sleep(Duration.fromMillis(100uL))
         // After graceful shutdown roundtrips, the client should be closed...
         Future.pollFn({ ctx -> client.pollReady(ctx) }).expectErr("client should be closed")
     }
@@ -1041,12 +1043,12 @@ public class ClientConnTests {
                     Future.ok<io.github.kotlinmania.hyper.error.Error>(Response.new(Empty.new()))
                 })
             spawn(run {
-                io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor).serveConnection(stream, service)
+                io.github.kotlinmania.hyper.server.Builder.new(TokioExecutor()).serveConnection(stream, service)
                 tx.send(Unit).unwrap()
             })
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn1) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn1) = Conn.http2.Builder.new(TokioExecutor()).handshake(io).expect("http handshake")
         spawn(run {
             conn1.expect("client conn")
         })
@@ -1097,8 +1099,8 @@ public class ClientConnTests {
         val io = TokioIo.new(clientIo)
         val (client, conn) =
             Conn
-                .http2.Builder.new(TokioExecutor)
-                .timer(TokioTimer)
+                .http2.Builder.new(TokioExecutor())
+                .timer(TokioTimer())
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .keepAliveWhileIdle(true)
@@ -1119,8 +1121,8 @@ public class ClientConnTests {
         val io = TokioIo.new(clientIo)
         var (client, conn) =
             Conn
-                .http2.Builder.new(TokioExecutor)
-                .timer(TokioTimer)
+                .http2.Builder.new(TokioExecutor())
+                .timer(TokioTimer())
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .handshake<Incoming>(io).expect("http handshake")
@@ -1128,7 +1130,7 @@ public class ClientConnTests {
             conn.expect("client conn shouldn't error")
         })
         // sleep longer than keepalive would trigger
-        TokioTimer.sleep(Duration.fromSecs(4uL))
+        TokioTimer().sleep(Duration.fromSecs(4uL))
         Future.pollFn({ ctx -> client.pollReady(ctx) }).expect("client should be open")
     }
 
@@ -1142,8 +1144,8 @@ public class ClientConnTests {
         val io = TokioIo.new(clientIo)
         var (client, conn) =
             Conn
-                .http2.Builder.new(TokioExecutor)
-                .timer(TokioTimer)
+                .http2.Builder.new(TokioExecutor())
+                .timer(TokioTimer())
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .handshake(io).expect("http handshake")
@@ -1164,7 +1166,7 @@ public class ClientConnTests {
         // Spawn an HTTP2 server that reads the whole body and responds
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(serverIo)
-            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor()).timer(TokioTimer()).serveConnection(sock, serviceFn({ req -> run {
                 io.github.kotlinmania.tokio.spawn(run {
                     concat(req.intoBody()).expect("server req body aggregate")
                 })
@@ -1174,8 +1176,8 @@ public class ClientConnTests {
         val io = TokioIo.new(clientIo)
         var (client, conn) =
             Conn
-                .http2.Builder.new(TokioExecutor)
-                .timer(TokioTimer)
+                .http2.Builder.new(TokioExecutor())
+                .timer(TokioTimer())
                 .keepAliveInterval(Duration.fromSecs(1uL))
                 .keepAliveTimeout(Duration.fromSecs(1uL))
                 .handshake(io).expect("http handshake")
@@ -1187,7 +1189,7 @@ public class ClientConnTests {
         val req = io.github.kotlinmania.http.request.Request.new(StreamBody.new(recv))
         client.sendRequest(req).expect("send_request")
         // sleep longer than keepalive would trigger
-        TokioTimer.sleep(Duration.fromSecs(4uL))
+        TokioTimer().sleep(Duration.fromSecs(4uL))
         Future.pollFn({ ctx -> client.pollReady(ctx) }).expect("client should be open")
     }
 
@@ -1199,10 +1201,10 @@ public class ClientConnTests {
         // It's normal case to decline the request due to headers or size of the body.
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(listener.accept().unwrap().first)
-            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Full.new(Bytes.from("No bread for you!")))) })).expect("serve_connection")
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor()).timer(TokioTimer()).serveConnection(sock, serviceFn({ req -> Result.Ok<Any?, io.github.kotlinmania.hyper.error.Error>(Response.new(Full.new(Bytes.from("No bread for you!")))) })).expect("serve_connection")
         })
         val io = tcpConnect(addr).expect("tcp connect")
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).timer(TokioTimer()).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1245,7 +1247,7 @@ public class ClientConnTests {
                     val (_, result1) = Future.join(reset1, pollFn({ cx -> h21.pollClosed(cx) }))
                     result1.unwrap()
                 })
-            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
+            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor()).handshake(TokioIo.new(clientIo1)).unwrap()
             val connection3 = io.github.kotlinmania.tokio.spawn(connection2)
             val request3 = Request.get("https://localhost/").body(Empty.new()).unwrap()
             val body1 = client1.sendRequest(request3).unwrap().intoBody()
@@ -1321,7 +1323,7 @@ public class ClientConnTests {
                     val (_, result1) = Future.join(finish1, pollFn({ cx -> h21.pollClosed(cx) }))
                     result1.unwrap()
                 })
-            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor).handshake(TokioIo.new(clientIo1)).unwrap()
+            var (client1, connection2) = Conn.http2.Builder.new(TokioExecutor()).handshake(TokioIo.new(clientIo1)).unwrap()
             val connection3 = io.github.kotlinmania.tokio.spawn(connection2)
             val request1 =
                 Request
@@ -1374,7 +1376,7 @@ public class ClientConnTests {
             check(body.data() == null)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1408,7 +1410,7 @@ public class ClientConnTests {
             drop(h2)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         val client2 = client.clone()
         val req1 =
@@ -1456,7 +1458,7 @@ public class ClientConnTests {
             doneRx.unwrap()
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<Empty<Bytes>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake<Empty<Bytes>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })
@@ -1555,7 +1557,7 @@ public class ClientConnTests {
             rstTx.send(gotRst)
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         val req1 = Request.post("http://localhost/").body(Full.new(Bytes.from(Vec.fromElem(120u.toUByte(), 50, PrimitiveLayouts.U8)))).unwrap()
         val res = timeout(Duration.fromMillis(5uL), client.sendRequest(req1))
@@ -1669,7 +1671,7 @@ public class ClientConnTests {
             }
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<BoxBody<Bytes, Error>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake<BoxBody<Bytes, Error>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         // Request A: streaming body that sends STREAM_A_LEN bytes and then
         // stays open, waiting for more data. This fills the advertised
@@ -1778,7 +1780,7 @@ public class ClientConnTests {
             }
         })
         val io = TokioIo.new(clientIo)
-        var (client, conn) = Conn.http2.Builder.new(TokioExecutor).handshake<Full<Bytes>>(io).expect("http handshake")
+        var (client, conn) = Conn.http2.Builder.new(TokioExecutor()).handshake<Full<Bytes>>(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {})
         // Stream A: a tunnel that writes STREAM_A_LEN bytes and then stays
         // open, leaving one byte of connection window.
@@ -7024,7 +7026,7 @@ private object Http2RespondsBeforeConsumingRequestBodyWithTrailersScope {
         // It's normal case to decline the request due to headers or size of the body.
         io.github.kotlinmania.tokio.spawn(run {
             val sock = TokioIo.new(listener.accept().unwrap().first)
-            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor).timer(TokioTimer).serveConnection(sock, serviceFn({ req -> run {
+            io.github.kotlinmania.hyper.server.conn.http2.Builder.new(TokioExecutor()).timer(TokioTimer()).serveConnection(sock, serviceFn({ req -> run {
                 val trailers = HeaderMap.new()
                 trailers.insert("grpc", HeaderValue.fromStatic("0"))
                 val body = TrailersBody(trailers)
@@ -7032,7 +7034,7 @@ private object Http2RespondsBeforeConsumingRequestBodyWithTrailersScope {
             } })).expect("serve_connection")
         })
         val io = tcpConnect(addr).expect("tcp connect")
-        var (client, conn) = http2.Builder.new(TokioExecutor).timer(TokioTimer).handshake(io).expect("http handshake")
+        var (client, conn) = http2.Builder.new(TokioExecutor()).timer(TokioTimer()).handshake(io).expect("http handshake")
         io.github.kotlinmania.tokio.spawn(run {
             conn.expect("client conn shouldn't error")
         })

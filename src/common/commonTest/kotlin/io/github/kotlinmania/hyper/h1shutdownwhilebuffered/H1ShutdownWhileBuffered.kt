@@ -9,6 +9,7 @@ import io.github.kotlinmania.hyper.body.incoming.Incoming
 import io.github.kotlinmania.hyper.h1shutdownwhilebuffered.support.TokioIo
 import io.github.kotlinmania.hyper.server.conn.http1.Builder
 import io.github.kotlinmania.hyper.service.util.serviceFn
+import io.github.kotlinmania.hyper.support.tokiort.new
 import io.github.kotlinmania.rustlang.alloc.vec.Vec
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.io.error.Error
