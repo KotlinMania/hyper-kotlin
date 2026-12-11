@@ -6,7 +6,7 @@ import io.github.kotlinmania.httpbody.Body
 import io.github.kotlinmania.httpbody.frame.Frame
 import io.github.kotlinmania.httpbody.sizehint.SizeHint
 import io.github.kotlinmania.hyper.error.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugTupleNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
 import io.github.kotlinmania.rustlang.core.result.Result
 import io.github.kotlinmania.rustlang.core.task.poll.Poll
 import io.github.kotlinmania.rustlang.core.task.wake.Context
@@ -52,7 +52,7 @@ public open class Incoming(
         open class Empty {
             override fun toString(): String = "Empty()"
         }
-        val builder = debugTupleNew(f, "Body")
+        val builder = DebugTuple(f, "Body")
         when (this.kind) {
             Kind.Empty -> builder.field(Empty())
         }

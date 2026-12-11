@@ -1,7 +1,9 @@
 package io.github.kotlinmania.hyper.proto.h2
 
 import io.github.kotlinmania.bytes.buf.bufimpl.Buf
-import io.github.kotlinmania.h2.SendStream
+import io.github.kotlinmania.h2.share.SendStream
+import io.github.kotlinmania.h2.share.sendData
+import io.github.kotlinmania.h2.share.sendReset
 import io.github.kotlinmania.http.header.Connection
 import io.github.kotlinmania.http.header.map.Entry
 import io.github.kotlinmania.http.header.map.HeaderMap
@@ -54,7 +56,7 @@ public fun <S> PipeToSendStream<S>.poll(cx: Context, fromErrorFn: (Any?) -> Erro
         when (val matchVal = when (val tryResult = me.bodyTx.pollReset(cx).mapErr({ newBodyWriteErrorFn(it) })) { is Result.Ok<*, *> -> tryResult.okValue(); is Result.Err<*, *> -> return Result.Err(tryResult.errValue()) }) {
             is Poll.Ready -> {
                 val (reason) = matchVal
-                return Poll.Ready(Result.Err(newBodyWriteErrorFn(io.github.kotlinmania.h2.Error.from(reason))))
+                return Poll.Ready(Result.Err(newBodyWriteErrorFn(io.github.kotlinmania.h2.codec.Error.from(reason))))
             }
             else -> {}
         }

@@ -3,7 +3,7 @@ package io.github.kotlinmania.hyper.proto.h1.conn
 
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.bytes.bytesmut.BytesMut
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.http.header.map.HeaderMap
 import io.github.kotlinmania.hyper.common.io.Compat
 import io.github.kotlinmania.rustlang.core.result.Result
@@ -29,7 +29,7 @@ internal fun benchReadHeadShort(b: Bencher) {
             .unwrap()
     b.iter({
         rt.blockOn(
-            pollFn({ cx ->
+            PollFn({ cx ->
                 run {
                     val matchVal = conn.pollReadHead(cx)
                     when {

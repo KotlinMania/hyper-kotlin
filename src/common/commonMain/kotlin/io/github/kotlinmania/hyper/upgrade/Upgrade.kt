@@ -15,7 +15,7 @@ import io.github.kotlinmania.rustlang.alloc.boxed.fromRaw
 import io.github.kotlinmania.rustlang.alloc.boxed.intoRaw
 import io.github.kotlinmania.rustlang.alloc.boxed.new
 import io.github.kotlinmania.rustlang.core.RustTypeId
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.io.error.Error
 import io.github.kotlinmania.rustlang.core.io.ioslice.IoSlice
@@ -129,7 +129,7 @@ public open class Upgraded internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         run {
-            debugStructNew(f, "Upgraded").finish()
+            DebugStruct(f, "Upgraded").finish()
             Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
         }
 
@@ -181,7 +181,7 @@ public open class OnUpgrade internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         run {
-            debugStructNew(f, "OnUpgrade").finish()
+            DebugStruct(f, "OnUpgrade").finish()
             Result.Ok<Unit, io.github.kotlinmania.rustlang.core.fmt.Error>(Unit)
         }
 

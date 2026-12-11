@@ -1,8 +1,8 @@
 // port-lint: source proto/h2/ping.rs
 package io.github.kotlinmania.hyper.proto.h2.ping
 
-import io.github.kotlinmania.h2.Ping
-import io.github.kotlinmania.h2.PingPong
+import io.github.kotlinmania.h2.share.Ping
+import io.github.kotlinmania.h2.share.PingPong
 import io.github.kotlinmania.hyper.common.time.Time
 import io.github.kotlinmania.hyper.error.Error
 import io.github.kotlinmania.hyper.error.Kind

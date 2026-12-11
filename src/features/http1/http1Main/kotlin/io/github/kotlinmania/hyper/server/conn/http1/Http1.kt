@@ -5,7 +5,7 @@ import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.futurescore.Ready
 import io.github.kotlinmania.httparse.ParserConfig
 import io.github.kotlinmania.httpbody.Body
-import io.github.kotlinmania.hyper.common.future.pollFn
+import io.github.kotlinmania.hyper.common.future.PollFn
 import io.github.kotlinmania.hyper.common.time.Dur
 import io.github.kotlinmania.hyper.common.time.Time
 import io.github.kotlinmania.hyper.proto.Dispatched
@@ -19,8 +19,8 @@ import io.github.kotlinmania.hyper.rt.io.Write
 import io.github.kotlinmania.hyper.rt.timer.Timer
 import io.github.kotlinmania.hyper.upgrade.Upgraded
 import io.github.kotlinmania.rustlang.core.clone.clone
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
 import io.github.kotlinmania.rustlang.core.fmt.fmt
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.mem.NativeHandleTypeLayout
@@ -410,7 +410,7 @@ public open class Parts<T, S>(
 // ===== impl Connection =====
 public fun <Error, I, S> Connection<I, S>.fmt(f: StringBuilder): Result<Unit, Error> =
     run {
-        debugStructNew(f, "Connection").finish()
+        DebugStruct(f, "Connection").finish()
         Result.Ok<Unit, Error>(Unit)
     }
 
@@ -467,7 +467,7 @@ public fun <I, S> Connection<I, S>.pollWithoutShutdown(cx: Context): Poll<io.git
  */
 public fun <Future, I, S> Connection<I, S>.withoutShutdown(pollFnFutureFn: ((Any?) -> Poll) -> Future<io.github.kotlinmania.hyper.error.Result<Parts<I, S>>>): Future<io.github.kotlinmania.hyper.error.Result<Parts<I, S>>> where I : Read, I : Write {
     var zelf: Connection<I, S>? = this
-    return pollFn(closure@{ cx ->
+    return PollFn(closure@{ cx ->
         when (val tryResult = ready((zelf ?: error("server connection polled after completion")).conn.pollWithoutShutdown(cx))) {
             is Result.Ok<*, *> -> tryResult.okValue()
             is Result.Err<*, *> -> return@closure Result.Err(tryResult.errValue())

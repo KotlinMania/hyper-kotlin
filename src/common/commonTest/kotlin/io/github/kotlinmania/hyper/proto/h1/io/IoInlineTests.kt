@@ -1,7 +1,7 @@
 // port-lint: tests proto/h1/io.rs
 package io.github.kotlinmania.hyper.proto.h1.io
 
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.hyper.common.io.Compat
 import io.github.kotlinmania.hyper.proto.h1.ClientTransaction
 import io.github.kotlinmania.hyper.proto.h1.ParseContext
@@ -50,7 +50,7 @@ public class IoInlineTests {
         val buffered = Buffered.new(Compat.new(mock))
         // We expect a `parse` to be not ready, and so can't await it directly.
         // Rather, this `pollFn` will wrap the `Poll` result.
-        pollFn({ cx ->
+        PollFn({ cx ->
             var parseCtx = ParseContext(cachedHeaders = null, reqMethod = null, h1ParserConfig = ParserConfig.default(), h1MaxHeaders = null, h1MaxHeaderSize = null, preserveHeaderCase = false, h09Responses = false)
             check(buffered.parse(cx, parseCtx, { wArg0 -> ClientTransaction.parse(wArg0) }).isPending())
             Poll.Ready(Unit)

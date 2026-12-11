@@ -4,8 +4,8 @@ package io.github.kotlinmania.hyper.service.util
 import io.github.kotlinmania.http.request.Request
 import io.github.kotlinmania.httpbody.Body
 import io.github.kotlinmania.rustlang.core.clone.clone
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
 import io.github.kotlinmania.rustlang.core.future.future.Future
 import io.github.kotlinmania.rustlang.core.marker.PhantomData
 import io.github.kotlinmania.rustlang.core.result.Result
@@ -52,7 +52,7 @@ public open class ServiceFn<F, R> internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, Error> =
         run {
-            debugStructNew(f, "impl Service").finish()
+            DebugStruct(f, "impl Service").finish()
             Result.Ok<Unit, Error>(Unit)
         }
 

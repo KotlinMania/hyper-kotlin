@@ -1,7 +1,7 @@
 // port-lint: tests proto/h1/dispatch.rs
 package io.github.kotlinmania.hyper.proto.h1.dispatch
 
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.http.request.Request
 import io.github.kotlinmania.http.request.builder
 import io.github.kotlinmania.hyper.DecodedLength
@@ -260,7 +260,7 @@ private object ClientCloseDrainsPendingRequestsScope {
                 .unwrap()
         val promise = tx.trySend(req).unwrap()
         var dispatcher1 =
-            spawn(pollFn({ cx ->
+            spawn(PollFn({ cx ->
                 dispatcher.pollCatch(cx, shouldShutdown)
             }))
         // Exhaust Tokio's cooperative budget so even a closed channel returns

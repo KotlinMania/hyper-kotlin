@@ -4,7 +4,7 @@ package io.github.kotlinmania.hyper.proto.h1.decode
 import io.github.kotlinmania.bytes.buf.bufimpl.Buf
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.bytes.bytesmut.BytesMut
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.hyper.common.io.Compat
 import io.github.kotlinmania.hyper.proto.h1.decode.Kind.chunked
 import io.github.kotlinmania.hyper.proto.h1.decode.Kind.length
@@ -142,7 +142,7 @@ public class DecodeInlineTests {
                 val localStorageL818C12 = stackFrame.alloc(PrimitiveLayouts.I32, 0)
                 while (true) {
                     val result =
-                        pollFn({ cx ->
+                        PollFn({ cx ->
                             state.step(cx, rdr, StepArgs(chunkSize = localStorageL816C12, extensionsCnt = localStorageL817C12, chunkBuf = null, trailersBuf = null, trailersCnt = localStorageL818C12, maxHeadersCnt = DEFAULT_MAX_HEADERS, maxHeadersBytes = TRAILER_LIMIT))
                         })
                     val desc = RustAllocString.from("read_size failed for $s")
@@ -163,7 +163,7 @@ public class DecodeInlineTests {
                 val localStorageL850C12 = stackFrame.alloc(PrimitiveLayouts.I32, 0)
                 while (true) {
                     val result =
-                        pollFn({ cx ->
+                        PollFn({ cx ->
                             state.step(cx, rdr, StepArgs(chunkSize = localStorageL848C12, extensionsCnt = localStorageL849C12, chunkBuf = null, trailersBuf = null, trailersCnt = localStorageL850C12, maxHeadersCnt = DEFAULT_MAX_HEADERS, maxHeadersBytes = TRAILER_LIMIT))
                         })
                     state = when (result) { is Result.Ok<*, *> -> {

@@ -1,7 +1,7 @@
 // port-lint: source rt/io.rs
 package io.github.kotlinmania.hyper.rt.io
 
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.io.error.Error
 import io.github.kotlinmania.rustlang.core.io.ioslice.IoSlice
 import io.github.kotlinmania.rustlang.core.mem.NativeHandleTypeLayout
@@ -203,7 +203,7 @@ public open class ReadBuf internal constructor(
 
     public open fun fmt(f: StringBuilder): Result<Unit, io.github.kotlinmania.rustlang.core.fmt.Error> =
         run {
-            debugStructNew(f, "ReadBuf")
+            DebugStruct(f, "ReadBuf")
                 .field("filled", this.filled)
                 .field("init", this.init)
                 .field("capacity", this.capacity())

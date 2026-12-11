@@ -2,7 +2,7 @@
 package io.github.kotlinmania.hyper.body.chan
 
 import io.github.kotlinmania.bytes.bytes.Bytes
-import io.github.kotlinmania.futuresutil.future.pollFn
+import io.github.kotlinmania.futuresutil.future.PollFn
 import io.github.kotlinmania.http.header.map.HeaderMap
 import io.github.kotlinmania.hyper.error.Error
 import io.github.kotlinmania.rustlang.core.clone.clone
@@ -17,7 +17,7 @@ import io.github.kotlinmania.rustlang.core.task.wake.Context
 import io.github.kotlinmania.rustlang.core.task.wake.Waker
 import io.github.kotlinmania.rustlang.std.task.Wake
 
-internal fun recv(rx: Receiver): Result<Bytes, Error>? = pollFn({ cx -> rx.pollNext(cx) })
+internal fun recv(rx: Receiver): Result<Bytes, Error>? = PollFn({ cx -> rx.pollNext(cx) })
 
 public class ChanInlineTests {
     @kotlin.test.Test

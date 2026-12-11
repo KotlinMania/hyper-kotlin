@@ -4,8 +4,8 @@ package io.github.kotlinmania.hyper.common.time
 import io.github.kotlinmania.hyper.proto.h1.io.reset
 import io.github.kotlinmania.hyper.rt.timer.Sleep
 import io.github.kotlinmania.hyper.rt.timer.Timer
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
 import io.github.kotlinmania.rustlang.core.pin.Pin
 import io.github.kotlinmania.rustlang.core.result.Result
 import io.github.kotlinmania.rustlang.std.time.Instant
@@ -21,7 +21,7 @@ public sealed class Time {
 
     public open fun fmt(f: StringBuilder): Result<Unit, Error> =
         run {
-            debugStructNew(f, "Time").finish()
+            DebugStruct(f, "Time").finish()
             Result.Ok<Unit, Error>(Unit)
         }
 

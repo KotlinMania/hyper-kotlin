@@ -8,9 +8,9 @@ import io.github.kotlinmania.futureschannel.mpsc.channel
 import io.github.kotlinmania.futureschannel.oneshot
 import io.github.kotlinmania.futurescore.Ready
 import io.github.kotlinmania.futurescore.Stream
-import io.github.kotlinmania.h2.Reason
-import io.github.kotlinmania.h2.RecvStream
-import io.github.kotlinmania.h2.SendStream
+import io.github.kotlinmania.h2.frame.reason.Reason
+import io.github.kotlinmania.h2.share.RecvStream
+import io.github.kotlinmania.h2.share.SendStream
 import io.github.kotlinmania.hyper.client.dispatch.Receiver
 import io.github.kotlinmania.hyper.client.dispatch.Sender
 import io.github.kotlinmania.hyper.error.Error
@@ -222,7 +222,7 @@ public fun <B> UpgradedSendStreamTask<B>.tick(cx: Context): Poll<Result<Unit, Er
                     run {
                         trace("stream received RST_STREAM: {:?}", reason)
                     }
-                    return Poll.Ready(Result.Err(Error.newBodyWrite(io.github.kotlinmania.h2.Error.from(reason))))
+                    return Poll.Ready(Result.Err(Error.newBodyWrite(io.github.kotlinmania.h2.codec.Error.from(reason))))
                 }
                 matchVal is Poll.Ready && matchVal.value is Result.Err -> {
                     val err = matchVal.value.errValue()
@@ -314,7 +314,7 @@ public fun <B> UpgradedSendStreamTask<B>.poll(cx: Context): Poll<Unit> where B :
 
 internal fun ioError(e: Error): io.github.kotlinmania.rustlang.core.io.error.Error = io.github.kotlinmania.rustlang.core.io.error.Error.new(ErrorKind.Other, e)
 
-internal fun h2ToIoError(e: io.github.kotlinmania.h2.Error): io.github.kotlinmania.rustlang.core.io.error.Error =
+internal fun h2ToIoError(e: io.github.kotlinmania.h2.codec.Error): io.github.kotlinmania.rustlang.core.io.error.Error =
     if (e.isIo()) {
         e.intoIo().expect("h2 error reported io cause without an underlying io error")
     } else {

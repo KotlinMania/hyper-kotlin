@@ -3,12 +3,17 @@ package io.github.kotlinmania.hyper.proto.h2.server
 
 import io.github.kotlinmania.bytes.bytes.Bytes
 import io.github.kotlinmania.futurescore.Ready
-import io.github.kotlinmania.h2.Reason
-import io.github.kotlinmania.h2.RecvStream
+import io.github.kotlinmania.h2.frame.reason.Reason
 import io.github.kotlinmania.h2.server.Builder
 import io.github.kotlinmania.h2.server.Connection
 import io.github.kotlinmania.h2.server.Handshake
 import io.github.kotlinmania.h2.server.SendResponse
+import io.github.kotlinmania.h2.server.abruptShutdown
+import io.github.kotlinmania.h2.server.pollAccept
+import io.github.kotlinmania.h2.server.pollClosed
+import io.github.kotlinmania.h2.server.setInitialWindowSize
+import io.github.kotlinmania.h2.server.setTargetWindowSize
+import io.github.kotlinmania.h2.share.RecvStream
 import io.github.kotlinmania.http.header.name.CONTENT_LENGTH
 import io.github.kotlinmania.http.header.name.DATE
 import io.github.kotlinmania.http.method.Method
@@ -102,7 +107,7 @@ public open class Config(
     override fun toString(): String = "Config(adaptiveWindow=$adaptiveWindow, initialConnWindowSize=$initialConnWindowSize, initialStreamWindowSize=$initialStreamWindowSize, maxFrameSize=$maxFrameSize, enableConnectProtocol=$enableConnectProtocol, maxConcurrentStreams=$maxConcurrentStreams, maxPendingAcceptResetStreams=$maxPendingAcceptResetStreams, maxLocalErrorResetStreams=$maxLocalErrorResetStreams, keepAliveInterval=$keepAliveInterval, keepAliveTimeout=$keepAliveTimeout, maxSendBufferSize=$maxSendBufferSize, headerTableSize=$headerTableSize, maxHeaderListSize=$maxHeaderListSize, dateHeader=$dateHeader)"
 
     public companion object {
-        public fun default(): Config = Config(adaptiveWindow = false, initialConnWindowSize = DEFAULT_CONN_WINDOW, initialStreamWindowSize = DEFAULT_STREAM_WINDOW, maxFrameSize = DEFAULT_MAX_FRAME_SIZE, enableConnectProtocol = false, maxConcurrentStreams = 200, maxPendingAcceptResetStreams = null, maxLocalErrorResetStreams = DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS, headerTableSize = null, keepAliveInterval = null, keepAliveTimeout = Duration.fromSecs(20uL), maxSendBufferSize = DEFAULT_MAX_SEND_BUF_SIZE, maxHeaderListSize = DEFAULT_SETTINGS_MAX_HEADER_LIST_SIZE, dateHeader = true)
+        public fun default(): Config = Config(adaptiveWindow = false, initialConnWindowSize = DEFAULT_CONN_WINDOW, initialStreamWindowSize = DEFAULT_STREAM_WINDOW, maxFrameSize = DEFAULT_MAX_FRAME_SIZE, enableConnectProtocol = false, maxConcurrentStreams = 200u, maxPendingAcceptResetStreams = null, maxLocalErrorResetStreams = DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS, headerTableSize = null, keepAliveInterval = null, keepAliveTimeout = Duration.fromSecs(20uL), maxSendBufferSize = DEFAULT_MAX_SEND_BUF_SIZE, maxHeaderListSize = DEFAULT_SETTINGS_MAX_HEADER_LIST_SIZE, dateHeader = true)
     }
 }
 

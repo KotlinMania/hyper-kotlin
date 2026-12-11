@@ -13,8 +13,8 @@ import io.github.kotlinmania.hyper.rt.timer.Timer
 import io.github.kotlinmania.pinprojectlite.pinProject
 import io.github.kotlinmania.rustlang.core.clone.clone
 import io.github.kotlinmania.rustlang.core.cmp.max
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.Error
-import io.github.kotlinmania.rustlang.core.fmt.builders.debugStructNew
 import io.github.kotlinmania.rustlang.core.fmt.fmt
 import io.github.kotlinmania.rustlang.core.pin.Pin
 import io.github.kotlinmania.rustlang.core.result.Result
@@ -274,7 +274,7 @@ public open class Builder<E>(
 // ===== impl Connection =====
 public fun <Error, I, S, E> Connection<I, S, E>.fmt(f: StringBuilder): Result<Unit, Error> =
     run {
-        debugStructNew(f, "Connection").finish()
+        DebugStruct(f, "Connection").finish()
         Result.Ok<Unit, Error>(Unit)
     }
 
