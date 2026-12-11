@@ -83,6 +83,10 @@ hyper-kotlin-http1-featureTest = [
   "bytes-kotlin",
   "http-kotlin",
   "rust-lang-kotlin",
+  "h2-kotlin",
+  "http-body-kotlin",
+  "serde-json-kotlin",
+  "tokio-kotlin",
 ]
 hyper-kotlin-nightly-featureTest = [
   "bytes-kotlin",
@@ -129,4 +133,15 @@ hyper-kotlin-ffi-featureMain = [
 hyper-kotlin-ffi-featureTest = [
   "http-kotlin",
   "rust-lang-kotlin",
+]
+hyper-kotlin-full-featureTest = [
+  "bytes-kotlin",
+  "h2-kotlin",
+  "http-body-kotlin",
+  "http-kotlin",
+  "rust-lang-kotlin",
+  "serde-json-kotlin",
+  "tokio-kotlin",
+  "tracing-kotlin",
+  "tracing-subscriber-kotlin",
 ]
